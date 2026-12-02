@@ -1,0 +1,8 @@
+{
+  "name": "द पूर्णिमा (THE PURNIMA)",
+  "description": "An atmospheric 3D survival horror game set in the vanished Indian village of Devgarh, featuring six interconnected chapters, haunted colonial residence, supernatural creatures, puzzles, and Android-ready touch controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
