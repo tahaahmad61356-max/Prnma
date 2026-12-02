@@ -22,8 +22,23 @@ echo "3. Installing/Syncing Capacitor Android platform..."
 if [ ! -d "node_modules/@capacitor/android" ]; then
   npm install @capacitor/core @capacitor/cli @capacitor/android
 fi
-if [ ! -d "android/app" ]; then
+# The repository may contain an "android" documentation folder without a native project.
+# Capacitor checks for the folder itself, so preserve its docs while creating the real platform.
+if [ ! -f "android/gradlew" ]; then
+  if [ -d "android" ]; then
+    if find android -mindepth 1 -maxdepth 1 ! -name "BUILD_ANDROID.md" -print -quit | grep -q .; then
+      echo "ERROR: android/ exists but is not a valid Capacitor project and contains files other than BUILD_ANDROID.md."
+      exit 1
+    fi
+    if [ -f "android/BUILD_ANDROID.md" ]; then
+      mv android/BUILD_ANDROID.md "$ROOT_DIR/BUILD_ANDROID.md"
+    fi
+    rmdir android
+  fi
   npx cap add android
+  if [ -f "$ROOT_DIR/BUILD_ANDROID.md" ]; then
+    mv "$ROOT_DIR/BUILD_ANDROID.md" android/BUILD_ANDROID.md
+  fi
 fi
 npx cap sync android
 
