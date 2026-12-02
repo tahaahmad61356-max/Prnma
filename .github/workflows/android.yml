@@ -30,14 +30,17 @@ jobs:
       - name: Install Dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Build Landscape Android APK (Purnima.apk)
+      - name: Build Landscape Android APK (Purnima.apk & white.apk)
         run: |
-          chmod +x black/build-apk.sh
+          chmod +x black/build-apk.sh white/build-apk.sh
           ./black/build-apk.sh
+          cp black/Purnima.apk white/white.apk
 
-      - name: Upload Purnima.apk Artifact
+      - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Purnima-APK
-          path: black/Purnima.apk
+          path: |
+            black/Purnima.apk
+            white/white.apk
           if-no-files-found: error
