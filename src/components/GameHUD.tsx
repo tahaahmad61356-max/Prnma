@@ -2,14 +2,21 @@ import React from 'react';
 import {
   Backpack,
   Camera,
+  EyeOff,
   Flashlight,
-  Pause,
   Hand,
+  Pause,
+  Shield,
+  Skull,
+  Sparkles,
+  Timer,
 } from 'lucide-react';
-import { HudSnapshot } from '../game/types';
+import { HudSnapshot, WeaponId } from '../game/types';
+import { ThemeConfig } from '../game/themes';
 
 interface GameHUDProps {
   hud: HudSnapshot;
+  theme: ThemeConfig;
   damageFlash: boolean;
   toast: string | null;
   touchActive: boolean;
@@ -18,10 +25,12 @@ interface GameHUDProps {
   onToggleCamera: () => void;
   onToggleFlashlight: () => void;
   onInteract: () => void;
+  onSelectWeapon: (w: WeaponId) => void;
 }
 
 export const GameHUD: React.FC<GameHUDProps> = ({
   hud,
+  theme,
   damageFlash,
   toast,
   touchActive,
@@ -30,194 +39,273 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onToggleCamera,
   onToggleFlashlight,
   onInteract,
+  onSelectWeapon,
 }) => {
-  const activeW = hud.weapons[hud.activeWeapon];
-  const healthColor =
-    hud.health > 60 ? 'bg-emerald-500' : hud.health > 30 ? 'bg-amber-500' : 'bg-red-600';
+  const activeWeapon = hud.weapons[hud.activeWeapon];
+  const weaponOrder: WeaponId[] = ['knife', 'revolver', 'shotgun', 'carbine'];
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between p-3 sm:p-5">
-      {/* Damage & Low-Health Horror Vignette */}
+    <div className="pointer-events-none fixed inset-0 z-10 select-none">
+      {/* Danger + Theme Vignette */}
       <div
-        className="pointer-events-none fixed inset-0 transition-opacity duration-200"
+        className="pointer-events-none absolute inset-0 transition-opacity duration-200"
         style={{
-          opacity: damageFlash ? 0.85 : hud.health < 35 ? 0.45 : hud.nearbyEnemyDanger * 0.4,
-          background:
-            'radial-gradient(circle at center, transparent 48%, rgba(127, 29, 29, 0.78) 100%)',
+          boxShadow: `inset 0 0 ${75 + Math.round(hud.nearbyEnemyDanger * 95)}px ${theme.vignetteColor}`,
+          opacity: hud.nearbyEnemyDanger > 0.1 || damageFlash ? 1 : 0.35,
         }}
       />
 
-      {/* Top Row: Left Vitals & Objective · Right Actions */}
-      <div className="relative z-10 flex items-start justify-between gap-4">
-        <div className="max-w-xs sm:max-w-sm space-y-2 rounded-lg border border-white/10 bg-[#080a0f]/80 px-3.5 py-2.5">
-          <div className="flex items-center justify-between gap-4 text-xs text-zinc-400">
-            <span className="font-semibold text-zinc-200 truncate">
-              Chapter {hud.chapter} · {hud.chapterTitle}
-            </span>
-            <span className="font-mono-tabular text-[11px] text-zinc-400 shrink-0">
-              {hud.fps} FPS
-            </span>
-          </div>
-
-          {/* Health, Stamina, Battery bars */}
-          <div className="grid grid-cols-3 gap-2 pt-0.5">
-            <div>
-              <div className="flex justify-between text-[11px] text-zinc-400 mb-0.5">
-                <span>Health</span>
-                <span className="font-mono-tabular text-zinc-200">{hud.health}</span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className={`h-full transition-all duration-150 ${healthColor}`}
-                  style={{ width: `${(hud.health / hud.maxHealth) * 100}%` }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between text-[11px] text-zinc-400 mb-0.5">
-                <span>Stamina</span>
-                <span className="font-mono-tabular text-zinc-200">{hud.stamina}</span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className="h-full bg-sky-400 transition-all duration-100"
-                  style={{ width: `${(hud.stamina / hud.maxStamina) * 100}%` }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between text-[11px] text-zinc-400 mb-0.5">
-                <span>Torch</span>
-                <span className="font-mono-tabular text-zinc-200">{hud.battery}%</span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-                <div
-                  className="h-full bg-amber-400 transition-all duration-150"
-                  style={{ width: `${(hud.battery / hud.maxBattery) * 100}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <p className="text-xs text-amber-200/90 leading-snug line-clamp-2 pt-0.5">
-            Objective: {hud.objective}
-          </p>
+      {/* Jump Scare Overlay */}
+      {hud.jumpScareActive && (
+        <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center bg-red-950/35">
+          <img
+            src="/assets/sliced/fx/claw_marks.png"
+            alt="Claw Slash"
+            className="h-72 w-72 object-contain opacity-85"
+          />
         </div>
+      )}
 
-        {/* Top-Right Compact Action Cluster */}
-        <div className="pointer-events-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleFlashlight}
-            title="Toggle Flashlight (F)"
-            className={`flex h-10 w-10 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
-              hud.flashlightOn
-                ? 'border-amber-500/50 bg-amber-950/75 text-amber-200'
-                : 'border-white/10 bg-[#080a0f]/80 text-zinc-400 hover:text-zinc-100'
-            }`}
-          >
-            <Flashlight className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onToggleCamera}
-            title="Switch First / Third Person (V)"
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-[#080a0f]/80 text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-          >
-            <Camera className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenInventory}
-            title="Inventory & Documents (Tab)"
-            className="flex h-10 items-center gap-1.5 rounded-lg border border-white/10 bg-[#080a0f]/80 px-3 text-xs font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-          >
-            <Backpack className="h-4 w-4" />
-            <span className="hidden sm:inline">Inventory</span>
-          </button>
-          <button
-            type="button"
-            onClick={onPause}
-            title="Pause (Esc)"
-            className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/10 bg-[#080a0f]/80 text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-          >
-            <Pause className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Boss Health Bar (when near active boss) */}
-      {hud.bossName && (
-        <div className="pointer-events-none mx-auto w-full max-w-md rounded-lg border border-red-900/60 bg-[#0a0608]/85 px-4 py-2 text-center">
-          <div className="flex items-center justify-between text-xs font-semibold tracking-wider text-red-300 mb-1">
-            <span>{hud.bossName}</span>
+      {/* Boss Health Bar (Top Center) */}
+      {hud.bossName && hud.bossHealth > 0 && (
+        <div
+          className="theme-surface absolute top-14 left-1/2 w-[min(90vw,440px)] -translate-x-1/2 rounded-xl border px-4 py-2"
+          style={{ borderColor: theme.border }}
+        >
+          <div className="mb-1 flex items-center justify-between text-[11px] font-bold tracking-wider uppercase" style={{ color: theme.accentText }}>
+            <span className="flex items-center gap-1.5">
+              <Skull className="h-3.5 w-3.5" />
+              {hud.bossName}
+            </span>
             <span className="font-mono-tabular">
-              {hud.bossHealth} / {hud.bossMaxHealth}
+              {Math.ceil(hud.bossHealth)} / {hud.bossMaxHealth}
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-900">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-black/75">
             <div
-              className="h-full bg-gradient-to-r from-red-700 to-amber-500 transition-all duration-150"
-              style={{ width: `${(hud.bossHealth / hud.bossMaxHealth) * 100}%` }}
+              className="h-full transition-all duration-150"
+              style={{
+                width: `${Math.max(0, Math.min(100, (hud.bossHealth / hud.bossMaxHealth) * 100))}%`,
+                backgroundColor: theme.accentHover,
+              }}
             />
           </div>
         </div>
       )}
 
-      {/* Center Reticle + Interaction Prompt + Toast */}
-      <div className="pointer-events-none fixed inset-0 flex flex-col items-center justify-center">
-        {toast && (
-          <div className="mb-16 rounded-md border border-amber-500/40 bg-[#0c0e14]/90 px-4 py-1.5 text-xs font-medium text-amber-200 shadow-lg">
-            {toast}
+      {/* Top Left: Mission Objective + Wave/Mode Timer */}
+      <div className="absolute top-3 left-3 flex flex-col gap-1.5 max-w-[46vw] sm:max-w-sm">
+        <div className="theme-surface rounded-xl border px-3 py-2 shadow-lg">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-bold tracking-wider uppercase" style={{ color: theme.accentText }}>
+            <span className="truncate">Lv.{hud.chapter} · {hud.chapterTitle}</span>
+            <span className="shrink-0 font-mono-tabular">{hud.fps} FPS</span>
           </div>
-        )}
+          <p className="mt-0.5 line-clamp-2 text-[11px] font-medium leading-snug">
+            {hud.objective}
+          </p>
+        </div>
 
-        {/* Precision Dot Crosshair */}
-        <div className="h-1.5 w-1.5 rounded-full bg-white/80 shadow-[0_0_4px_rgba(0,0,0,0.9)]" />
-
-        {hud.interactPrompt && (
-          <button
-            type="button"
-            onClick={onInteract}
-            className="pointer-events-auto mt-6 flex items-center gap-2 rounded-lg border border-amber-400/50 bg-[#090b10]/90 px-4 py-2 text-xs font-medium text-amber-100 shadow-xl hover:bg-amber-950/80 cursor-pointer"
-          >
-            <Hand className="h-3.5 w-3.5 text-amber-400" />
-            <span>
-              {touchActive ? 'Tap: ' : '[E] '}
-              {hud.interactPrompt}
+        {(hud.mode === 'survival' || hud.mode === 'endless') && (
+          <div className="theme-surface flex items-center gap-3 rounded-lg border px-3 py-1 text-[11px] font-bold font-mono-tabular">
+            <span className="flex items-center gap-1" style={{ color: theme.accentText }}>
+              <Timer className="h-3.5 w-3.5" />
+              {hud.mode === 'survival'
+                ? `${Math.max(0, hud.survivalTargetSeconds - hud.survivalTimer)}s`
+                : `${hud.survivalTimer}s`}
             </span>
-          </button>
+            <span>Wave {hud.wave}</span>
+            <span>Kills {hud.kills}</span>
+          </div>
         )}
       </div>
 
-      {/* Bottom Row: Subtitles & Weapon Status */}
-      <div className="relative z-10 flex items-end justify-between gap-4">
-        <div className="hidden sm:block text-[11px] text-zinc-400 bg-[#080a0f]/75 border border-white/10 rounded-md px-3 py-1.5">
-          Click view to lock cursor · WASD Move · Shift Run · F Torch · E Interact · R Reload · V 1P/3P
+      {/* Top Right: Quick Utility Controls */}
+      <div className="pointer-events-auto absolute top-3 right-3 flex items-center gap-1.5">
+        <div
+          className="hidden items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-bold font-mono-tabular sm:flex theme-surface"
+          style={{ color: theme.accentText }}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          +{hud.shardsEarned}
         </div>
+        <button
+          onClick={onToggleCamera}
+          title="Switch FPS / TPS (V)"
+          className="theme-btn-secondary flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg"
+        >
+          <Camera className="h-4 w-4" />
+        </button>
+        <button
+          onClick={onOpenInventory}
+          title="Inventory & Documents (Tab)"
+          className="theme-btn-secondary flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg"
+        >
+          <Backpack className="h-4 w-4" />
+        </button>
+        <button
+          onClick={onPause}
+          title="Pause Menu (Esc)"
+          className="theme-btn-secondary flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg"
+        >
+          <Pause className="h-4 w-4" />
+        </button>
+      </div>
 
-        {hud.subtitle && (
-          <div className="mx-auto max-w-xl rounded-lg border border-white/10 bg-[#07080d]/90 px-4 py-2.5 text-center shadow-xl">
-            <span className="text-xs font-semibold text-amber-400">{hud.subtitle.speaker}: </span>
-            <span className="text-xs sm:text-sm text-zinc-200">{hud.subtitle.text}</span>
+      {/* Center Reticle */}
+      <div className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
+        <div className="h-1.5 w-1.5 rounded-full bg-white/85 shadow-[0_0_6px_rgba(255,255,255,0.9)]" />
+        {hud.isCrouching && (
+          <div className="mt-2 flex items-center justify-center gap-1 text-[9px] font-bold uppercase" style={{ color: theme.accentText }}>
+            <EyeOff className="h-3 w-3" /> Stealth
           </div>
         )}
+      </div>
 
-        {/* Desktop Weapon Card (hidden when touch controls occupy bottom-right) */}
-        {!touchActive && (
-          <div className="ml-auto rounded-lg border border-white/10 bg-[#080a0f]/85 px-4 py-2.5 text-right">
-            <div className="text-[11px] text-zinc-400">{activeW.name}</div>
-            <div className="font-mono-tabular text-xl font-bold text-zinc-100">
-              {hud.isReloading ? (
-                <span className="text-sm text-amber-400">Reloading...</span>
-              ) : (
-                <>
-                  {activeW.magAmmo} <span className="text-sm font-normal text-zinc-500">/ {activeW.reserveAmmo}</span>
-                </>
-              )}
+      {/* Interactive Prompt Banner */}
+      {hud.interactPrompt && (
+        <div className="pointer-events-auto absolute bottom-32 left-1/2 -translate-x-1/2 sm:bottom-28">
+          <button
+            onClick={onInteract}
+            className="theme-btn-primary flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold whitespace-nowrap shadow-xl"
+          >
+            <Hand className="h-4 w-4" />
+            <span>{hud.interactPrompt}</span>
+            {!touchActive && (
+              <kbd className="rounded bg-black/50 px-1.5 py-0.5 font-mono-tabular text-[10px]">E</kbd>
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          className="theme-surface absolute top-16 left-1/2 -translate-x-1/2 rounded-xl border px-4 py-1.5 text-xs font-semibold shadow-lg whitespace-nowrap"
+          style={{ borderColor: theme.accent, color: theme.accentText }}
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* Subtitles */}
+      {hud.subtitle && (
+        <div className="theme-surface absolute bottom-20 left-1/2 w-[min(92vw,560px)] -translate-x-1/2 rounded-xl border px-4 py-2.5 text-center shadow-lg">
+          <p className="text-[10px] font-bold tracking-wider uppercase" style={{ color: theme.accentText }}>
+            {hud.subtitle.speaker}
+          </p>
+          <p className="mt-0.5 text-xs leading-relaxed">{hud.subtitle.text}</p>
+        </div>
+      )}
+
+      {/* Bottom Left: Vitals (Armor, Health, Stamina, Battery) */}
+      <div
+        className={`theme-surface absolute ${touchActive ? 'top-20 left-3 w-44' : 'bottom-4 left-4 w-56'} space-y-1.5 rounded-xl border p-2.5 shadow-lg`}
+      >
+        {hud.armor > 0 && (
+          <div className="space-y-0.5">
+            <div className="flex justify-between text-[10px] font-semibold">
+              <span className="flex items-center gap-1 text-sky-300">
+                <Shield className="h-3 w-3" /> Armor
+              </span>
+              <span className="font-mono-tabular">{hud.armor}</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/70">
+              <div className="h-full bg-sky-400" style={{ width: `${Math.min(100, (hud.armor / 50) * 100)}%` }} />
             </div>
           </div>
         )}
+
+        <div className="space-y-0.5">
+          <div className="flex justify-between text-[10px] font-semibold">
+            <span>HP</span>
+            <span className="font-mono-tabular">
+              {hud.health}/{hud.maxHealth}
+            </span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-black/70">
+            <div
+              className="h-full transition-all duration-150"
+              style={{
+                width: `${(hud.health / hud.maxHealth) * 100}%`,
+                backgroundColor: hud.health < 30 ? '#ef4444' : theme.accentHover,
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-0.5">
+            <div className="flex justify-between text-[9px]" style={{ color: theme.textMuted }}>
+              <span>Stamina</span>
+              <span className="font-mono-tabular">{hud.stamina}</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/70">
+              <div
+                className="h-full bg-emerald-400"
+                style={{ width: `${(hud.stamina / hud.maxStamina) * 100}%` }}
+              />
+            </div>
+          </div>
+
+          <button
+            onClick={onToggleFlashlight}
+            className="pointer-events-auto cursor-pointer space-y-0.5 text-left"
+          >
+            <div className="flex justify-between text-[9px]" style={{ color: theme.textMuted }}>
+              <span className="flex items-center gap-0.5">
+                <Flashlight className="h-2.5 w-2.5" /> Light
+              </span>
+              <span className="font-mono-tabular">{hud.battery}%</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/70">
+              <div
+                className="h-full bg-amber-400"
+                style={{ width: `${(hud.battery / hud.maxBattery) * 100}%` }}
+              />
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom Right (or Top Right below buttons on touch): Weapon & Ammo */}
+      <div
+        className={`pointer-events-auto theme-surface absolute ${touchActive ? 'top-16 right-3' : 'bottom-4 right-4'} flex flex-col items-end gap-1.5 rounded-xl border p-2.5 shadow-lg`}
+      >
+        <div className="flex items-center gap-2.5">
+          <img src={activeWeapon.icon} alt={activeWeapon.name} className="h-8 w-12 object-contain" />
+          <div className="text-right">
+            <p className="text-[11px] font-bold leading-tight">{activeWeapon.name}</p>
+            <p className="font-mono-tabular text-sm font-black" style={{ color: theme.accentText }}>
+              {activeWeapon.isMelee
+                ? 'MELEE'
+                : hud.isReloading
+                ? 'RELOADING...'
+                : `${activeWeapon.magAmmo} / ${activeWeapon.reserveAmmo}`}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex gap-1">
+          {weaponOrder.map((wid, idx) => {
+            const w = hud.weapons[wid];
+            if (!w.unlocked) return null;
+            const active = hud.activeWeapon === wid;
+            return (
+              <button
+                key={wid}
+                onClick={() => onSelectWeapon(wid)}
+                className="cursor-pointer rounded border px-2 py-0.5 font-mono-tabular text-[10px] font-bold uppercase"
+                style={{
+                  borderColor: active ? theme.accent : theme.border,
+                  backgroundColor: active ? theme.accent : 'transparent',
+                  color: active ? '#fff' : theme.textMuted,
+                }}
+              >
+                {idx + 1}:{wid === 'knife' ? 'KNIFE' : wid.slice(0, 3)}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

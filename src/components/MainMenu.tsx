@@ -1,438 +1,519 @@
 import React, { useState } from 'react';
 import {
-  BookOpen,
+  Compass,
   Gamepad2,
+  Map as MapIcon,
+  Palette,
   Play,
   RotateCcw,
   Settings,
-  Layers,
-  Award,
+  ShoppingBag,
+  Skull,
+  Sparkles,
+  Trophy,
+  Users,
+  Power,
+  AlertTriangle,
 } from 'lucide-react';
-import { ChapterId, GameSettings, QualityPreset, SaveData } from '../game/types';
-import { CHAPTERS, ENDINGS } from '../game/storyData';
-import { MetaProgress } from '../game/saveSystem';
-import { PWAInstallButton } from '../hooks/usePWAInstall';
+import {
+  GameModeId,
+  GameSettings,
+  LevelId,
+  MetaProgress,
+  SaveData,
+  ShopItem,
+  SurvivorCustomization,
+  SurvivorId,
+} from '../game/types';
+import { HORROR_THEMES } from '../game/themes';
+import { GAME_MODES, LEVELS, SURVIVOR_MAP, SURVIVORS } from '../game/storyData';
+import {
+  CharacterSelectModal,
+  GameModesModal,
+  LevelAndMapModal,
+  MissionBriefingModal,
+  MonsterGalleryModal,
+} from './CollectionScreens';
+import { ProfileHubModal, SettingsModal, ShopModal } from './ProgressionScreens';
 
 interface MainMenuProps {
   saveData: SaveData | null;
   meta: MetaProgress;
   settings: GameSettings;
-  onUpdateSettings: (next: GameSettings) => void;
-  onNewGame: (startChapter?: ChapterId) => void;
-  onContinue: () => void;
+  onUpdateSettings: (s: GameSettings) => void;
+  onUpdateMeta: (m: MetaProgress) => void;
+  onLaunchGame: (opts: { levelId: LevelId; mode: GameModeId; resetPos: boolean; useSave?: boolean }) => void;
+  onShowToast: (msg: string) => void;
 }
 
-export const SettingsPanel: React.FC<{
-  settings: GameSettings;
-  onChange: (next: GameSettings) => void;
-}> = ({ settings, onChange }) => {
-  const presets: QualityPreset[] = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'];
-
-  return (
-    <div className="space-y-4 text-sm">
-      <div>
-        <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-          Graphics Quality (Android / Desktop Scaling)
-        </label>
-        <div className="grid grid-cols-4 gap-1.5 rounded-lg bg-zinc-950 p-1 border border-zinc-800">
-          {presets.map((q) => (
-            <button
-              key={q}
-              onClick={() => onChange({ ...settings, quality: q })}
-              className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                settings.quality === q ? 'bg-red-800 text-white' : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="block text-xs font-medium text-zinc-400 mb-1.5">Camera Perspective</label>
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-950 p-1 border border-zinc-800">
-            {(['FPS', 'TPS'] as const).map((m) => (
-              <button
-                key={m}
-                onClick={() => onChange({ ...settings, cameraMode: m })}
-                className={`rounded-md py-1.5 text-xs font-medium cursor-pointer ${
-                  settings.cameraMode === m ? 'bg-zinc-800 text-amber-300' : 'text-zinc-400'
-                }`}
-              >
-                {m === 'FPS' ? '1st Person' : '3rd Person'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-zinc-400 mb-1.5">Touch Controls</label>
-          <div className="grid grid-cols-3 gap-1 rounded-lg bg-zinc-950 p-1 border border-zinc-800">
-            {(['auto', 'always', 'off'] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => onChange({ ...settings, touchControls: t })}
-                className={`rounded-md py-1.5 text-xs font-medium capitalize cursor-pointer ${
-                  settings.touchControls === t ? 'bg-zinc-800 text-amber-300' : 'text-zinc-400'
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <div className="flex justify-between text-xs text-zinc-400 mb-1">
-            <span>Look Sensitivity</span>
-            <span className="font-mono-tabular text-zinc-200">{settings.sensitivity.toFixed(1)}x</span>
-          </div>
-          <input
-            type="range"
-            min="0.4"
-            max="2.4"
-            step="0.1"
-            value={settings.sensitivity}
-            onChange={(e) => onChange({ ...settings, sensitivity: parseFloat(e.target.value) })}
-            className="w-full accent-red-600"
-          />
-        </div>
-        <div>
-          <div className="flex justify-between text-xs text-zinc-400 mb-1">
-            <span>Field of View</span>
-            <span className="font-mono-tabular text-zinc-200">{settings.fov}°</span>
-          </div>
-          <input
-            type="range"
-            min="60"
-            max="90"
-            step="2"
-            value={settings.fov}
-            onChange={(e) => onChange({ ...settings, fov: parseInt(e.target.value, 10) })}
-            className="w-full accent-red-600"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-3">
-        <div>
-          <div className="flex justify-between text-xs text-zinc-400 mb-1">
-            <span>Master</span>
-            <span className="font-mono-tabular">{Math.round(settings.masterVolume * 100)}%</span>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={settings.masterVolume}
-            onChange={(e) => onChange({ ...settings, masterVolume: parseFloat(e.target.value) })}
-            className="w-full accent-amber-500"
-          />
-        </div>
-        <div>
-          <div className="flex justify-between text-xs text-zinc-400 mb-1">
-            <span>SFX</span>
-            <span className="font-mono-tabular">{Math.round(settings.sfxVolume * 100)}%</span>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={settings.sfxVolume}
-            onChange={(e) => onChange({ ...settings, sfxVolume: parseFloat(e.target.value) })}
-            className="w-full accent-amber-500"
-          />
-        </div>
-        <div>
-          <div className="flex justify-between text-xs text-zinc-400 mb-1">
-            <span>Ambience</span>
-            <span className="font-mono-tabular">{Math.round(settings.musicVolume * 100)}%</span>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.05"
-            value={settings.musicVolume}
-            onChange={(e) => onChange({ ...settings, musicVolume: parseFloat(e.target.value) })}
-            className="w-full accent-amber-500"
-          />
-        </div>
-      </div>
-    </div>
-  );
-};
+type OpenSubscreen =
+  | null
+  | 'modes'
+  | 'characters'
+  | 'monsters'
+  | 'levels'
+  | 'map'
+  | 'briefing'
+  | 'shop'
+  | 'profile'
+  | 'settings'
+  | 'confirm_new'
+  | 'confirm_exit';
 
 export const MainMenu: React.FC<MainMenuProps> = ({
   saveData,
   meta,
   settings,
   onUpdateSettings,
-  onNewGame,
-  onContinue,
+  onUpdateMeta,
+  onLaunchGame,
+  onShowToast,
 }) => {
-  const [section, setSection] = useState<'home' | 'chapters' | 'settings' | 'controls' | 'credits'>('home');
-  const [unlockAllChapters, setUnlockAllChapters] = useState(true);
+  const [subscreen, setSubscreen] = useState<OpenSubscreen>(null);
+  const [settingsTab, setSettingsTab] = useState<'themes' | 'graphics' | 'audio' | 'controls' | 'gameplay'>('themes');
+  const [selectedMode, setSelectedMode] = useState<GameModeId>(saveData?.mode || 'story');
+  const [selectedLevel, setSelectedLevel] = useState<LevelId>(saveData?.chapter || 1);
+  const [exitedNotice, setExitedNotice] = useState(false);
+
+  const theme = HORROR_THEMES[settings.theme] || HORROR_THEMES.blood_moon;
+  const activeSurvivor = SURVIVOR_MAP[meta.selectedSurvivor] || SURVIVORS[0];
+  const activeLevelMeta = LEVELS.find((l) => l.id === selectedLevel) || LEVELS[0];
+  const activeModeMeta = GAME_MODES.find((m) => m.id === selectedMode) || GAME_MODES[0];
+
+  const handlePurchase = (item: ShopItem) => {
+    if (meta.soulShards < item.price) {
+      onShowToast('Not enough Soul Shards!');
+      return;
+    }
+    const next: MetaProgress = { ...meta, soulShards: meta.soulShards - item.price };
+    if (item.weaponId && !next.unlockedWeapons.includes(item.weaponId)) {
+      next.unlockedWeapons = [...next.unlockedWeapons, item.weaponId];
+    }
+    if (item.survivorId && !next.unlockedSurvivors.includes(item.survivorId)) {
+      next.unlockedSurvivors = [...next.unlockedSurvivors, item.survivorId];
+      next.selectedSurvivor = item.survivorId;
+    }
+    if (item.itemId && !next.purchasedEquipment.includes(item.itemId)) {
+      next.purchasedEquipment = [...next.purchasedEquipment, item.itemId];
+    }
+    onUpdateMeta(next);
+    onShowToast(`Unlocked ${item.name}!`);
+  };
+
+  const handleUnlockSurvivor = (id: SurvivorId, cost: number) => {
+    if (meta.soulShards < cost) {
+      onShowToast('Need more Soul Shards!');
+      return;
+    }
+    onUpdateMeta({
+      ...meta,
+      soulShards: meta.soulShards - cost,
+      unlockedSurvivors: [...meta.unlockedSurvivors, id],
+      selectedSurvivor: id,
+    });
+    onShowToast(`Recruited ${SURVIVOR_MAP[id]?.name}!`);
+  };
+
+  const handleUpdateCustomization = (c: SurvivorCustomization) => {
+    onUpdateMeta({ ...meta, survivorCustomization: c });
+  };
+
+  if (exitedNotice) {
+    return (
+      <div
+        className="fixed inset-0 flex flex-col items-center justify-center p-6 text-center"
+        style={{ backgroundColor: theme.bg, color: theme.textPrimary }}
+      >
+        <img src="/assets/sliced/logo/purnima_logo.png" alt="THE PURNIMA" className="mb-4 h-28 rounded-xl border object-contain" style={{ borderColor: theme.border }} />
+        <h2 className="font-display text-2xl font-bold">Session Suspended</h2>
+        <p className="mt-2 max-w-md text-xs" style={{ color: theme.textMuted }}>
+          Your progress, Soul Shards, and theme preferences are safely stored. Return anytime beneath the full moon.
+        </p>
+        <button
+          onClick={() => setExitedNotice(false)}
+          className="theme-btn-primary mt-5 cursor-pointer rounded-xl px-7 py-3 text-xs font-bold uppercase tracking-wider"
+        >
+          Return To Title Menu
+        </button>
+      </div>
+    );
+  }
 
   return (
-    <div className="relative flex h-full w-full overflow-y-auto bg-[#06070b] text-zinc-100">
-      {/* Generated Haveli Backdrop */}
+    <div
+      className="relative flex h-full w-full flex-col justify-between overflow-hidden select-none"
+      style={{ backgroundColor: theme.bg, color: theme.textPrimary }}
+    >
+      {/* Layer 1: Theme-matched Scenic Horror Backdrop + Slow Animated Drift */}
       <img
-        src="/src/assets/images/menu_purnima_haveli_1796199111088.jpg"
-        alt="Devgarh Haunted Zamindar Haveli under Full Moon"
-        referrerPolicy="no-referrer"
-        className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-55"
+        src={theme.backdropArt}
+        alt="Devgarh Atmospheric Horizon"
+        className={settings.reducedMotion ? 'pointer-events-none absolute inset-0 h-full w-full object-cover opacity-50' : 'animate-fog-drift pointer-events-none absolute inset-0 h-full w-full object-cover opacity-50'}
       />
-      <div className="pointer-events-none fixed inset-0 bg-gradient-to-r from-[#06070b] via-[#06070b]/82 to-[#06070b]/40" />
 
-      <div className="relative z-10 mx-auto flex w-full max-w-6xl flex-col justify-between p-6 sm:p-10">
-        {/* Header Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
-          <div className="flex items-center gap-3 whitespace-nowrap shrink-0">
-            <img
-              src="/assets/aistudio/Crimson_Moon_Over_the_Ruined_Temple_d2cef6a2.png"
-              alt="THE PURNIMA Logo"
-              referrerPolicy="no-referrer"
-              className="h-9 w-16 rounded border border-red-900/60 object-cover"
-            />
-            <span className="font-display text-lg font-bold tracking-wider text-amber-200">
-              <span className="font-hindi mr-2 text-red-400">द पूर्णिमा</span> · THE PURNIMA
-            </span>
+      {/* Layer 2: Peripheral Monster & Castle Silhouettes */}
+      <img
+        src="/assets/sliced/fx/moon_castle_silhouette.png"
+        alt="Lunar Castle Silhouette"
+        className="pointer-events-none absolute top-4 right-4 hidden h-44 w-auto opacity-30 lg:block"
+      />
+      <img
+        src="/assets/sliced/heroes/reaper.png"
+        alt="Reaper Silhouette"
+        className={settings.reducedMotion ? 'pointer-events-none absolute right-[20%] bottom-10 hidden h-[64%] w-auto opacity-20 md:block' : 'animate-silhouette-float pointer-events-none absolute right-[20%] bottom-10 hidden h-[64%] w-auto opacity-20 md:block'}
+      />
+
+      {/* Layer 3: Foreground Hero Survivor */}
+      <img
+        src={activeSurvivor.portrait}
+        alt={activeSurvivor.name}
+        className="pointer-events-none absolute right-2 bottom-0 hidden h-[78%] w-auto object-contain drop-shadow-[0_0_32px_rgba(0,0,0,0.95)] sm:block md:right-8"
+      />
+
+      {/* Theme Vignette Gradient */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background: `linear-gradient(95deg, ${theme.bg} 22%, rgba(0,0,0,0.52) 62%, ${theme.bg} 100%)`,
+        }}
+      />
+
+      {/* Top Header Bar */}
+      <header className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-4 pt-3 sm:px-8 sm:pt-4">
+        <div className="flex items-center gap-2.5">
+          <img
+            src="/assets/sliced/logo/purnima_logo.png"
+            alt="THE PURNIMA Logo"
+            className="h-11 w-auto rounded-lg border object-contain sm:h-12"
+            style={{ borderColor: theme.border }}
+          />
+          <div>
+            <p className="font-hindi text-[11px] font-semibold tracking-wider" style={{ color: theme.accentText }}>
+              द पूर्णिमा · {theme.name}
+            </p>
+            <p className="text-[11px]" style={{ color: theme.textMuted }}>
+              Survivor: <strong style={{ color: theme.textPrimary }}>{activeSurvivor.name}</strong> · Lv.{meta.level}
+            </p>
           </div>
-          <nav className="flex flex-wrap items-center gap-5 text-sm font-medium text-zinc-300">
-            <button onClick={() => setSection('home')} className={`hover:text-white cursor-pointer whitespace-nowrap ${section === 'home' ? 'text-amber-300 underline underline-offset-4' : ''}`}>
-              Home
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setSubscreen('profile')}
+            className="theme-btn-secondary flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+          >
+            <Sparkles className="h-3.5 w-3.5" style={{ color: theme.accentText }} />
+            <span className="font-mono-tabular">{meta.soulShards} Shards</span>
+          </button>
+
+          <button
+            onClick={() => {
+              setSettingsTab('themes');
+              setSubscreen('settings');
+            }}
+            className="theme-btn-secondary flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+          >
+            <Palette className="h-3.5 w-3.5" style={{ color: theme.accentText }} />
+            Themes ({theme.number}/10)
+          </button>
+
+          <button
+            onClick={() => {
+              setSettingsTab('graphics');
+              setSubscreen('settings');
+            }}
+            className="theme-btn-secondary flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+          >
+            <Settings className="h-3.5 w-3.5" />
+            Settings
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Stage */}
+      <main className="relative z-10 flex flex-1 flex-col justify-center px-5 py-2 sm:px-10">
+        <div className="max-w-lg space-y-3">
+          <p className="text-[11px] font-bold tracking-[0.24em] uppercase" style={{ color: theme.accentText }}>
+            10 Environments · 16 Horrors · 7 Survivors
+          </p>
+          <h1 className="font-display text-3xl font-black tracking-wider sm:text-5xl">
+            THE PURNIMA
+          </h1>
+          <p className="text-xs leading-relaxed sm:text-sm" style={{ color: theme.textMuted }}>
+            Active Deployment: <strong style={{ color: theme.textPrimary }}>{activeModeMeta.title}</strong> in{' '}
+            <strong style={{ color: theme.textPrimary }}>
+              Level {activeLevelMeta.id}. {activeLevelMeta.title}
+            </strong>
+          </p>
+
+          {/* Primary Play / Continue / New Game Stack */}
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            <button
+              onClick={() => setSubscreen('briefing')}
+              className="theme-btn-primary flex min-h-12 cursor-pointer items-center gap-2 rounded-xl px-6 py-2.5 font-display text-sm font-bold tracking-wider whitespace-nowrap uppercase"
+            >
+              <Play className="h-4 w-4" />
+              Play Mission
             </button>
-            <button onClick={() => setSection('chapters')} className={`hover:text-white cursor-pointer whitespace-nowrap ${section === 'chapters' ? 'text-amber-300 underline underline-offset-4' : ''}`}>
-              Chapters
+
+            {saveData && (
+              <button
+                onClick={() =>
+                  onLaunchGame({
+                    levelId: saveData.chapter,
+                    mode: saveData.mode || 'story',
+                    resetPos: false,
+                    useSave: true,
+                  })
+                }
+                className="theme-btn-secondary flex min-h-12 cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold whitespace-nowrap"
+              >
+                <RotateCcw className="h-4 w-4" style={{ color: theme.accentText }} />
+                Continue (Lv.{saveData.chapter})
+              </button>
+            )}
+
+            <button
+              onClick={() => (saveData ? setSubscreen('confirm_new') : onLaunchGame({ levelId: 1, mode: 'story', resetPos: true }))}
+              className="theme-btn-secondary flex min-h-12 cursor-pointer items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
+            >
+              New Game
             </button>
-            <button onClick={() => setSection('settings')} className={`hover:text-white cursor-pointer whitespace-nowrap ${section === 'settings' ? 'text-amber-300 underline underline-offset-4' : ''}`}>
-              Graphics & Audio
+          </div>
+
+          {/* Hub Navigation Grid */}
+          <div className="grid grid-cols-3 gap-2 pt-2 sm:grid-cols-4">
+            <button
+              onClick={() => setSubscreen('modes')}
+              className="theme-card flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap hover:brightness-125"
+            >
+              <Gamepad2 className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accentText }} />
+              Modes
             </button>
-            <button onClick={() => setSection('controls')} className={`hover:text-white cursor-pointer whitespace-nowrap ${section === 'controls' ? 'text-amber-300 underline underline-offset-4' : ''}`}>
-              Controls
+            <button
+              onClick={() => setSubscreen('characters')}
+              className="theme-card flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap hover:brightness-125"
+            >
+              <Users className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accentText }} />
+              Survivors
             </button>
-            <button onClick={() => setSection('credits')} className={`hover:text-white cursor-pointer whitespace-nowrap ${section === 'credits' ? 'text-amber-300 underline underline-offset-4' : ''}`}>
-              Credits
+            <button
+              onClick={() => setSubscreen('levels')}
+              className="theme-card flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap hover:brightness-125"
+            >
+              <Compass className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accentText }} />
+              10 Levels
             </button>
-          </nav>
-        </header>
+            <button
+              onClick={() => setSubscreen('map')}
+              className="theme-card flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap hover:brightness-125"
+            >
+              <MapIcon className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accentText }} />
+              World Map
+            </button>
+            <button
+              onClick={() => setSubscreen('monsters')}
+              className="theme-card flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap hover:brightness-125"
+            >
+              <Skull className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accentText }} />
+              Monsters
+            </button>
+            <button
+              onClick={() => setSubscreen('shop')}
+              className="theme-card flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap hover:brightness-125"
+            >
+              <ShoppingBag className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accentText }} />
+              Shop
+            </button>
+            <button
+              onClick={() => setSubscreen('profile')}
+              className="theme-card flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap hover:brightness-125"
+            >
+              <Trophy className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accentText }} />
+              Profile
+            </button>
+            <button
+              onClick={() => setSubscreen('confirm_exit')}
+              className="theme-card flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap hover:brightness-125"
+            >
+              <Power className="h-3.5 w-3.5 shrink-0" />
+              Exit
+            </button>
+          </div>
+        </div>
+      </main>
 
-        {/* Main Content Switcher */}
-        <main className="my-auto py-8">
-          {section === 'home' && (
-            <div className="grid items-center gap-8 lg:grid-cols-12">
-              <div className="lg:col-span-6 space-y-6">
-                <div>
-                  <p className="text-xs font-medium tracking-widest text-red-400">
-                    Devgarh, India · Survival Horror · Landscape Edition
-                  </p>
-                  <h1 className="mt-2 font-hindi text-4xl sm:text-5xl font-bold text-amber-100">
-                    द पूर्णिमा
-                  </h1>
-                  <h2 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-white">
-                    THE PURNIMA
-                  </h2>
-                  <p className="mt-4 text-sm sm:text-base leading-relaxed text-zinc-300">
-                    Drawn to the vanished village of Devgarh by his missing father’s final letter, Aarav steps into an ancient cycle of blood moons, forgotten experiments, and an interconnected colonial residence hiding the gateway to the Other Side.
-                  </p>
-                </div>
+      {/* Bottom Status Strip */}
+      <footer
+        className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t px-5 py-2 text-[11px] sm:px-10"
+        style={{ borderColor: theme.border, backgroundColor: 'rgba(0,0,0,0.45)', color: theme.textMuted }}
+      >
+        <span>
+          Desktop: WASD Move · Mouse Aim · LMB Shoot/Slash · 1-4 Weapons · E Interact · F Flashlight · C Crouch · Tab Inventory
+        </span>
+        <span className="font-mono-tabular">
+          Endings: {meta.unlockedEndings.length}/4 · Slain: {meta.totalKills}
+        </span>
+      </footer>
 
-                <div className="flex flex-wrap items-center gap-3 pt-2">
-                  {saveData && (
-                    <button
-                      onClick={onContinue}
-                      className="inline-flex items-center gap-2.5 rounded-lg bg-red-800 px-6 py-3 text-sm font-semibold text-white shadow-lg hover:bg-red-700 transition-colors cursor-pointer"
-                    >
-                      <Play className="h-4 w-4" />
-                      Continue (Ch. {saveData.chapter})
-                    </button>
-                  )}
-                  <button
-                    onClick={() => onNewGame(1)}
-                    className={`inline-flex items-center gap-2.5 rounded-lg px-6 py-3 text-sm font-semibold transition-colors cursor-pointer ${
-                      saveData
-                        ? 'border border-zinc-700 bg-zinc-900/90 text-zinc-100 hover:bg-zinc-800'
-                        : 'bg-red-800 text-white hover:bg-red-700 shadow-lg'
-                    }`}
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    New Game
-                  </button>
-                  <button
-                    onClick={() => setSection('chapters')}
-                    className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/80 px-4 py-3 text-sm font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-                  >
-                    <Layers className="h-4 w-4" />
-                    Chapters (6)
-                  </button>
-                  <button
-                    onClick={() => setSection('settings')}
-                    className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/80 px-4 py-3 text-sm font-medium text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-                  >
-                    <Settings className="h-4 w-4" />
-                    Graphics
-                  </button>
-                  <PWAInstallButton />
-                </div>
+      {/* Sub-screens & Modals */}
+      {subscreen === 'modes' && (
+        <GameModesModal
+          selectedMode={selectedMode}
+          selectedLevel={selectedLevel}
+          theme={theme}
+          onSelectMode={setSelectedMode}
+          onLaunchBriefing={(m) => {
+            setSelectedMode(m);
+            setSubscreen('briefing');
+          }}
+          onClose={() => setSubscreen(null)}
+        />
+      )}
 
-                {meta.unlockedEndings.length > 0 && (
-                  <div className="pt-3 border-t border-white/10 text-xs text-zinc-400 flex items-center gap-2">
-                    <Award className="h-4 w-4 text-amber-400" />
-                    <span>
-                      Endings Discovered ({meta.unlockedEndings.length}/4):{' '}
-                      {meta.unlockedEndings.map((e) => ENDINGS[e].title).join(' · ')}
-                    </span>
-                  </div>
-                )}
-              </div>
+      {subscreen === 'characters' && (
+        <CharacterSelectModal
+          meta={meta}
+          theme={theme}
+          onSelectSurvivor={(id) => {
+            onUpdateMeta({ ...meta, selectedSurvivor: id });
+            onShowToast(`${SURVIVOR_MAP[id]?.name} equipped!`);
+          }}
+          onUnlockSurvivor={handleUnlockSurvivor}
+          onUpdateCustomization={handleUpdateCustomization}
+          onClose={() => setSubscreen(null)}
+        />
+      )}
 
-              <div className="lg:col-span-6">
-                <div className="overflow-hidden rounded-xl border border-red-900/50 bg-[#08090e] shadow-2xl">
-                  <img
-                    src="/assets/aistudio/Crimson_Moon_Over_the_Ruined_Temple_d2cef6a2.png"
-                    alt="THE PURNIMA — द पूर्णिमा Official Crest"
-                    referrerPolicy="no-referrer"
-                    className="w-full aspect-video object-cover"
-                  />
-                </div>
-              </div>
+      {subscreen === 'monsters' && <MonsterGalleryModal theme={theme} onClose={() => setSubscreen(null)} />}
+
+      {(subscreen === 'levels' || subscreen === 'map') && (
+        <LevelAndMapModal
+          selectedLevel={selectedLevel}
+          unlockedChapters={meta.unlockedChapters}
+          theme={theme}
+          initialTab={subscreen === 'map' ? 'map' : 'levels'}
+          onSelectLevel={setSelectedLevel}
+          onProceedBriefing={(id) => {
+            setSelectedLevel(id);
+            setSubscreen('briefing');
+          }}
+          onClose={() => setSubscreen(null)}
+        />
+      )}
+
+      {subscreen === 'briefing' && (
+        <MissionBriefingModal
+          levelId={selectedLevel}
+          modeId={selectedMode}
+          meta={meta}
+          theme={theme}
+          onChangeLevel={() => setSubscreen('levels')}
+          onChangeMode={() => setSubscreen('modes')}
+          onLaunch={() => {
+            setSubscreen(null);
+            onLaunchGame({ levelId: selectedLevel, mode: selectedMode, resetPos: true });
+          }}
+          onClose={() => setSubscreen(null)}
+        />
+      )}
+
+      {subscreen === 'shop' && (
+        <ShopModal meta={meta} theme={theme} onPurchase={handlePurchase} onClose={() => setSubscreen(null)} />
+      )}
+
+      {subscreen === 'profile' && (
+        <ProfileHubModal
+          meta={meta}
+          theme={theme}
+          onUpdateName={(name) => onUpdateMeta({ ...meta, playerName: name })}
+          onClaimAchievement={(id, shards) => {
+            onUpdateMeta({
+              ...meta,
+              soulShards: meta.soulShards + shards,
+              unlockedAchievements: [...meta.unlockedAchievements, id],
+            });
+            onShowToast(`Claimed +${shards} Soul Shards!`);
+          }}
+          onClaimReward={(id, shards) => {
+            onUpdateMeta({
+              ...meta,
+              soulShards: meta.soulShards + shards,
+              claimedRewards: [...meta.claimedRewards, id],
+            });
+            onShowToast(`Reward Claimed: +${shards} Soul Shards!`);
+          }}
+          onClose={() => setSubscreen(null)}
+        />
+      )}
+
+      {subscreen === 'settings' && (
+        <SettingsModal
+          settings={settings}
+          theme={theme}
+          initialTab={settingsTab}
+          onUpdateSettings={onUpdateSettings}
+          onClose={() => setSubscreen(null)}
+        />
+      )}
+
+      {subscreen === 'confirm_new' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4">
+          <div className="theme-surface max-w-sm space-y-4 rounded-2xl border p-6 text-center">
+            <AlertTriangle className="mx-auto h-10 w-10" style={{ color: theme.accentText }} />
+            <h3 className="font-display text-lg font-bold">Start Fresh Campaign?</h3>
+            <p className="text-xs" style={{ color: theme.textMuted }}>
+              This begins a new Level 1 Story checkpoint. Your Soul Shards, Achievements, and Unlocked Survivors remain safe.
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setSubscreen(null);
+                  onLaunchGame({ levelId: 1, mode: 'story', resetPos: true });
+                }}
+                className="theme-btn-primary flex-1 cursor-pointer rounded-lg py-2.5 text-xs font-bold"
+              >
+                Start Level 1
+              </button>
+              <button
+                onClick={() => setSubscreen(null)}
+                className="theme-btn-secondary flex-1 cursor-pointer rounded-lg py-2.5 text-xs font-semibold"
+              >
+                Cancel
+              </button>
             </div>
-          )}
+          </div>
+        </div>
+      )}
 
-          {section === 'chapters' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-2xl font-bold text-white">Six Connected Chapters</h2>
-                  <p className="text-xs text-zinc-400">
-                    Play sequentially from Chapter 1 or jump directly into any chapter.
-                  </p>
-                </div>
-                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={unlockAllChapters}
-                    onChange={(e) => setUnlockAllChapters(e.target.checked)}
-                    className="accent-red-600"
-                  />
-                  Free Chapter Access
-                </label>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {CHAPTERS.map((ch) => {
-                  const unlocked = unlockAllChapters || meta.unlockedChapters.includes(ch.id);
-                  return (
-                    <div
-                      key={ch.id}
-                      className="flex flex-col justify-between overflow-hidden rounded-xl border border-zinc-800 bg-[#0b0d13]/95"
-                    >
-                      <div className="relative h-36 w-full overflow-hidden">
-                        <img
-                          src={ch.image}
-                          alt={ch.title}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d13] via-black/30 to-transparent" />
-                        <div className="absolute bottom-2 left-3 right-3">
-                          <div className="font-hindi text-xs text-amber-300">{ch.hindiTitle}</div>
-                          <div className="font-display text-base font-bold text-white">
-                            {ch.id}. {ch.title}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex flex-1 flex-col justify-between p-4">
-                        <p className="text-xs leading-relaxed text-zinc-400">{ch.summary}</p>
-                        <button
-                          disabled={!unlocked}
-                          onClick={() => onNewGame(ch.id)}
-                          className={`mt-4 w-full rounded-lg py-2 text-xs font-semibold transition-colors ${
-                            unlocked
-                              ? 'bg-red-800 text-white hover:bg-red-700 cursor-pointer'
-                              : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-                          }`}
-                        >
-                          {unlocked ? `Play Chapter ${ch.id}` : 'Locked'}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+      {subscreen === 'confirm_exit' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4">
+          <div className="theme-surface max-w-sm space-y-4 rounded-2xl border p-6 text-center">
+            <Power className="mx-auto h-10 w-10" style={{ color: theme.accentText }} />
+            <h3 className="font-display text-lg font-bold">Leave Devgarh?</h3>
+            <p className="text-xs" style={{ color: theme.textMuted }}>
+              Suspend the current title session? All progression is auto-saved.
+            </p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  setSubscreen(null);
+                  setExitedNotice(true);
+                }}
+                className="theme-btn-primary flex-1 cursor-pointer rounded-lg py-2.5 text-xs font-bold"
+              >
+                Suspend
+              </button>
+              <button
+                onClick={() => setSubscreen(null)}
+                className="theme-btn-secondary flex-1 cursor-pointer rounded-lg py-2.5 text-xs font-semibold"
+              >
+                Stay
+              </button>
             </div>
-          )}
-
-          {section === 'settings' && (
-            <div className="max-w-xl rounded-xl border border-zinc-800 bg-[#0b0d13]/95 p-6">
-              <h2 className="font-display text-2xl font-bold text-white mb-4">Graphics, Camera & Audio</h2>
-              <SettingsPanel settings={settings} onChange={onUpdateSettings} />
-            </div>
-          )}
-
-          {section === 'controls' && (
-            <div className="grid max-w-3xl gap-5 sm:grid-cols-2 rounded-xl border border-zinc-800 bg-[#0b0d13]/95 p-6">
-              <div>
-                <h3 className="flex items-center gap-2 font-display text-lg font-bold text-amber-300 mb-3">
-                  <Gamepad2 className="h-5 w-5" />
-                  Desktop Controls
-                </h3>
-                <ul className="space-y-1.5 text-xs text-zinc-300">
-                  <li><strong>W A S D / Arrows</strong> — Move</li>
-                  <li><strong>Mouse / Click Canvas</strong> — Lock Pointer & Look</li>
-                  <li><strong>Left Click</strong> — Fire Weapon</li>
-                  <li><strong>Right Click (Hold)</strong> — Aim Zoom</li>
-                  <li><strong>R</strong> — Reload Weapon</li>
-                  <li><strong>1 / 2</strong> — Switch Revolver / Shotgun</li>
-                  <li><strong>E</strong> — Interact / Open Doors / Solve Puzzles</li>
-                  <li><strong>F</strong> — Toggle Flashlight</li>
-                  <li><strong>Shift / C / Space</strong> — Run / Crouch / Jump</li>
-                  <li><strong>H</strong> — Quick Use Herbal Medkit</li>
-                  <li><strong>V</strong> — Toggle 1st / 3rd Person Camera</li>
-                  <li><strong>Tab / Esc</strong> — Inventory / Pause</li>
-                </ul>
-              </div>
-              <div>
-                <h3 className="flex items-center gap-2 font-display text-lg font-bold text-amber-300 mb-3">
-                  <BookOpen className="h-5 w-5" />
-                  Android Touch Controls
-                </h3>
-                <ul className="space-y-1.5 text-xs text-zinc-300">
-                  <li><strong>Left Virtual Stick</strong> — Move & Sprint at outer rim</li>
-                  <li><strong>Right Screen Drag</strong> — Smooth Camera Rotation</li>
-                  <li><strong>Trigger Icon</strong> — Fire Equipped Weapon</li>
-                  <li><strong>Reload / Torch / Medkit</strong> — Dedicated thumb buttons</li>
-                  <li><strong>Interact Banner</strong> — Appears near doors, notes, & keys</li>
-                  <li><strong>Landscape Orientation</strong> — Locked to landscape on Android & fullscreen</li>
-                </ul>
-              </div>
-            </div>
-          )}
-
-          {section === 'credits' && (
-            <div className="max-w-xl rounded-xl border border-zinc-800 bg-[#0b0d13]/95 p-6 space-y-3">
-              <h2 className="font-display text-2xl font-bold text-white">द पूर्णिमा · THE PURNIMA</h2>
-              <p className="text-sm text-zinc-300 leading-relaxed">
-                An original Indian supernatural survival horror experience built with Three.js PBR rendering, procedural textures, procedural Web Audio synthesis, articulated 3D creature AI, and PWA + Capacitor Android packaging.
-              </p>
-              <p className="text-xs text-zinc-400">
-                Storyline, Architecture & Six-Chapter World Design: Original Devgarh & Project Soma Lore · Four Divergent Endings.
-              </p>
-            </div>
-          )}
-        </main>
-
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-xs text-zinc-500">
-          <span>द पूर्णिमा (THE PURNIMA) · 6 Chapters · 4 Endings</span>
-          <span>Android Touch & Desktop WebGL Ready</span>
-        </footer>
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

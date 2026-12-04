@@ -7,6 +7,19 @@
     --font-hindi: 'Noto Serif Devanagari', serif;
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+
+    --theme-bg: #090406;
+    --theme-bg-elevated: #12070b;
+    --theme-surface: rgba(20, 8, 12, 0.9);
+    --theme-surface-alt: rgba(34, 12, 18, 0.85);
+    --theme-border: rgba(220, 38, 38, 0.42);
+    --theme-accent: #b91c1c;
+    --theme-accent-hover: #dc2626;
+    --theme-accent-soft: rgba(185, 28, 28, 0.22);
+    --theme-accent-text: #fca5a5;
+    --theme-text: #fef2f2;
+    --theme-text-muted: #cbb5b8;
+    --theme-glow: rgba(220, 38, 38, 0.35);
   }
 
   html,
@@ -16,11 +29,12 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    background-color: #07080b;
-    color: #f4f4f5;
+    background-color: var(--theme-bg);
+    color: var(--theme-text);
     font-family: var(--font-sans);
     overflow: hidden;
     -webkit-tap-highlight-color: transparent;
+    transition: background-color 260ms ease, color 260ms ease;
   }
 }
 
@@ -37,18 +51,94 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom dark scrollbar for lore & inventory drawers */
+.theme-surface {
+  background-color: var(--theme-surface);
+  border-color: var(--theme-border);
+  color: var(--theme-text);
+}
+
+.theme-card {
+  background-color: var(--theme-surface-alt);
+  border-color: var(--theme-border);
+  color: var(--theme-text);
+}
+
+.theme-btn-primary {
+  background-color: var(--theme-accent);
+  color: #ffffff;
+  border: 1px solid var(--theme-border);
+  box-shadow: 0 8px 24px var(--theme-glow);
+  transition: transform 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.theme-btn-primary:hover {
+  background-color: var(--theme-accent-hover);
+}
+
+.theme-btn-primary:active {
+  transform: scale(0.97);
+}
+
+.theme-btn-secondary {
+  background-color: var(--theme-surface);
+  color: var(--theme-text);
+  border: 1px solid var(--theme-border);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.theme-btn-secondary:hover {
+  background-color: var(--theme-accent-soft);
+}
+
+@keyframes fogDriftSlow {
+  0% {
+    transform: translate3d(-4%, 0, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(4%, -1.5%, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-4%, 0, 0) scale(1.04);
+  }
+}
+
+@keyframes silhouetteFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.animate-fog-drift {
+  animation: fogDriftSlow 20s ease-in-out infinite;
+}
+
+.animate-silhouette-float {
+  animation: silhouetteFloat 7s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fog-drift,
+  .animate-silhouette-float {
+    animation: none;
+  }
+}
+
+/* Custom dark themed scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(15, 16, 22, 0.8);
+  background: rgba(10, 10, 14, 0.85);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(161, 161, 170, 0.28);
+  background: var(--theme-border);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(185, 28, 28, 0.6);
+  background: var(--theme-accent);
 }

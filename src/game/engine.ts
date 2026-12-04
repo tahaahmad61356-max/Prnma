@@ -1,26 +1,39 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import {
-  ChapterId,
+  CreatureType,
   CutsceneBanner,
   EndingId,
+  GameModeId,
   GameSettings,
   HudSnapshot,
   InventoryItem,
+  LevelId,
   PuzzleState,
   SaveData,
+  SurvivorCustomization,
+  SurvivorId,
   WeaponId,
   WeaponState,
 } from './types';
-import { CHAPTERS, CHAPTER_OBJECTIVES, LORE_DOCUMENTS } from './storyData';
+import {
+  LEVELS,
+  LEVEL_OBJECTIVES,
+  LORE_DOCUMENTS,
+  SURVIVOR_MAP,
+  WEAPONS_CATALOG,
+} from './storyData';
+import { HORROR_THEMES } from './themes';
 import { createMaterialLibrary, MaterialLibrary } from './textures';
 import { HorrorAudioEngine } from './audio';
 import {
   ArticulatedRig,
   ViewModelRig,
   animateCharacterRig,
-  createAaravCharacter,
   createFirstPersonViewModel,
+  createSurvivorRig,
+  getLanternHex,
+  switchViewModelWeapon,
 } from './characters';
 import { AABB, EnemyInstance, spawnEnemy, updateEnemies } from './enemies';
 import { BuiltLevel, InteractableEntity, buildChapterLevel } from './levelBuilder';
@@ -28,9 +41,10 @@ import { BuiltLevel, InteractableEntity, buildChapterLevel } from './levelBuilde
 export interface EngineCallbacks {
   onHudUpdate: (hud: HudSnapshot) => void;
   onOpenDocument: (docId: string) => void;
-  onOpenPuzzle: (puzzle: PuzzleState, context: { chapter: ChapterId; evidenceCount: number }) => void;
-  onPlayerDeath: () => void;
-  onTriggerEnding: (ending: EndingId) => void;
+  onOpenPuzzle: (puzzle: PuzzleState, context: { chapter: LevelId; evidenceCount: number }) => void;
+  onPlayerDeath: (summary: { kills: number; score: number; shards: number; seconds: number; mode: GameModeId; levelId: LevelId; survivor: SurvivorId }) => void;
+  onTriggerEnding: (ending: EndingId, summary: { kills: number; score: number; shards: number; seconds: number; mode: GameModeId; levelId: LevelId; survivor: SurvivorId }) => void;
+  onModeVictory: (summary: { kills: number; score: number; shards: number; seconds: number; mode: GameModeId; levelId: LevelId; survivor: SurvivorId; title: string }) => void;
   onToast: (msg: string) => void;
   onRequestPause: () => void;
   onDamageFlash: () => void;
@@ -65,6 +79,7 @@ export class PurnimaGameEngine {
   private container: HTMLElement;
   private callbacks: EngineCallbacks;
   private settings: GameSettings;
+  private customization: SurvivorCustomization;
   private isSoftwareGl: boolean;
 
   private renderer: THREE.WebGLRenderer;
@@ -90,30 +105,39 @@ export class PurnimaGameEngine {
   private paused = false;
   private clock = new THREE.Clock();
   private lastHudSync = 0;
+  private lastRenderMs = 0;
   private fpsAccum = 0;
   private fpsFrames = 0;
   private currentFps = 60;
+  private lowFpsStreak = 0;
+  private autoAdaptScale = 1.0;
 
-  // Player state
-  private chapter: ChapterId = 1;
-  private playerPos = new THREE.Vector3(0, 0, 38);
+  // Player & Mission state
+  private chapter: LevelId = 1;
+  private mode: GameModeId = 'story';
+  private survivorId: SurvivorId = 'aarav';
+  private playerPos = new THREE.Vector3(0, 0, 32);
   private velocityY = 0;
   private isGrounded = true;
   private yaw = 0;
   private pitch = 0;
   private headBobPhase = 0;
-  private currentEyeHeight = 1.68;
+  private currentEyeHeight = 1.66;
   private recoilPitch = 0;
+  private meleeAnimTimer = 0;
   private muzzleTimer = 0;
+  private jumpScareTimer = 0;
 
   private health = 100;
   private maxHealth = 100;
+  private armor = 0;
   private stamina = 100;
   private maxStamina = 100;
   private battery = 100;
   private maxBattery = 100;
   private flashlightOn = true;
   private isCrouching = false;
+  private isSneaking = false;
   private isAiming = false;
   private isRunningTouch = false;
 
@@ -123,12 +147,24 @@ export class PurnimaGameEngine {
   private reloadTimer = 0;
 
   private inventory: InventoryItem[] = [];
+  private equippedArmor: string | null = null;
+  private equippedCharm: string | null = null;
   private documents: string[] = [];
   private solvedPuzzles: string[] = [];
   private objective = '';
   private subtitle: CutsceneBanner | null = null;
   private subtitleTimer = 0;
   private checkpointTime = 'Not Saved';
+
+  // Wave & Score tracking
+  private kills = 0;
+  private score = 0;
+  private shardsEarned = 0;
+  private wave = 1;
+  private survivalTimer = 0;
+  private survivalTargetSeconds = 150;
+  private nextWaveCooldown = 3;
+  private modeCompleted = false;
 
   // Input states
   private keys: Record<string, boolean> = {};
@@ -141,44 +177,27 @@ export class PurnimaGameEngine {
   private nextWhisperAt = 18;
   private thunderFlash = 0;
 
-  constructor(container: HTMLElement, settings: GameSettings, callbacks: EngineCallbacks) {
+  constructor(
+    container: HTMLElement,
+    settings: GameSettings,
+    customization: SurvivorCustomization,
+    callbacks: EngineCallbacks
+  ) {
     this.container = container;
     this.settings = settings;
+    this.customization = customization;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareWebGL();
     this.audio = new HorrorAudioEngine(settings);
 
-    // Default weapons
     this.weapons = {
-      revolver: {
-        id: 'revolver',
-        name: '.38 Ancestral Revolver',
-        unlocked: true,
-        magAmmo: 6,
-        magSize: 6,
-        reserveAmmo: 12,
-        damage: 34,
-        fireRate: 0.42,
-        range: 45,
-        pellets: 1,
-        spread: 0.008,
-      },
-      shotgun: {
-        id: 'shotgun',
-        name: 'Ritual Double-Barrel',
-        unlocked: false,
-        magAmmo: 2,
-        magSize: 2,
-        reserveAmmo: 0,
-        damage: 22,
-        fireRate: 0.85,
-        range: 24,
-        pellets: 6,
-        spread: 0.065,
-      },
+      knife: { ...WEAPONS_CATALOG.knife },
+      revolver: { ...WEAPONS_CATALOG.revolver },
+      shotgun: { ...WEAPONS_CATALOG.shotgun },
+      carbine: { ...WEAPONS_CATALOG.carbine },
     };
 
-    // Renderer setup
+    // Renderer
     this.renderer = new THREE.WebGLRenderer({
       antialias: !this.isSoftwareGl && settings.quality !== 'LOW',
       powerPreference: 'high-performance',
@@ -190,10 +209,11 @@ export class PurnimaGameEngine {
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     container.appendChild(this.renderer.domElement);
 
-    // Scene & Environment IBL
+    // Scene & PMREM IBL
+    const theme = HORROR_THEMES[settings.theme] || HORROR_THEMES.blood_moon;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x060911);
-    this.scene.fog = new THREE.FogExp2(0x060911, 0.032);
+    this.scene.background = new THREE.Color(theme.fogTintHex);
+    this.scene.fog = new THREE.FogExp2(theme.fogTintHex, 0.032);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -204,18 +224,19 @@ export class PurnimaGameEngine {
       settings.fov,
       (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight),
       0.08,
-      190
+      195
     );
     this.scene.add(this.camera);
 
-    // Lighting rig (Moonlight key + cool/warm hemisphere + player flashlight)
-    this.hemiLight = new THREE.HemisphereLight(0x52698c, 0x1c1713, 0.42);
+    // Theme-tinted Lights
+    this.hemiLight = new THREE.HemisphereLight(theme.hemiSkyHex, 0x1c1713, 0.48);
     this.scene.add(this.hemiLight);
 
-    this.moonLight = new THREE.DirectionalLight(0xbcd0f0, 0.85);
+    this.moonLight = new THREE.DirectionalLight(theme.moonTintHex, 0.88);
     this.moonLight.position.set(-20, 42, -35);
-    this.moonLight.castShadow = !this.isSoftwareGl && settings.quality !== 'LOW';
-    this.moonLight.shadow.mapSize.set(1024, 1024);
+    this.moonLight.castShadow = !this.isSoftwareGl && settings.shadowQuality !== 'LOW';
+    const shRes = settings.shadowQuality === 'ULTRA' ? 2048 : settings.shadowQuality === 'HIGH' ? 1024 : 512;
+    this.moonLight.shadow.mapSize.set(shRes, shRes);
     this.moonLight.shadow.camera.near = 2;
     this.moonLight.shadow.camera.far = 110;
     this.moonLight.shadow.camera.left = -35;
@@ -226,21 +247,24 @@ export class PurnimaGameEngine {
     this.moonLight.shadow.normalBias = 0.02;
     this.scene.add(this.moonLight);
 
-    this.flashlight = new THREE.SpotLight(0xfff1d6, 12.5, 34, Math.PI / 5.2, 0.52, 1.35);
-    this.flashlight.castShadow = !this.isSoftwareGl && (settings.quality === 'HIGH' || settings.quality === 'ULTRA');
-    this.flashlight.shadow.mapSize.set(settings.quality === 'ULTRA' ? 1024 : 512, settings.quality === 'ULTRA' ? 1024 : 512);
+    const lanternHex = getLanternHex(customization.lanternColor);
+    this.flashlight = new THREE.SpotLight(lanternHex, 12.5, 36, Math.PI / 5.0, 0.52, 1.3);
+    this.flashlight.castShadow =
+      !this.isSoftwareGl && (settings.shadowQuality === 'HIGH' || settings.shadowQuality === 'ULTRA');
+    this.flashlight.shadow.mapSize.set(512, 512);
     this.flashlight.shadow.bias = -0.0004;
     this.flashlightTarget = new THREE.Object3D();
     this.scene.add(this.flashlight, this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
 
     // Materials & Characters
-    this.mats = createMaterialLibrary(this.renderer, settings.quality, this.isSoftwareGl);
-    this.playerModel = createAaravCharacter();
+    this.mats = createMaterialLibrary(this.renderer, settings.textureQuality, this.isSoftwareGl);
+    this.playerModel = createSurvivorRig(this.survivorId, customization);
     this.playerModel.root.visible = settings.cameraMode === 'TPS';
     this.scene.add(this.playerModel.root);
 
     this.viewModel = createFirstPersonViewModel();
+    this.viewModel.flashlightLensMat.color.setHex(lanternHex);
     this.viewModel.root.visible = settings.cameraMode === 'FPS';
     this.camera.add(this.viewModel.root);
 
@@ -250,17 +274,43 @@ export class PurnimaGameEngine {
     this.bindEvents();
   }
 
+  private vibrate(ms: number | number[]): void {
+    if (this.settings.vibration && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // ignore vibration permission blocks
+      }
+    }
+  }
+
   private applyQualityToRenderer(): void {
     const q = this.settings.quality;
-    const maxDpr = q === 'LOW' ? 0.85 : q === 'MEDIUM' ? 1.15 : q === 'HIGH' ? 1.5 : 2.0;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, maxDpr));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && q !== 'LOW';
+    const baseMaxDpr = q === 'LOW' ? 0.85 : q === 'MEDIUM' ? 1.1 : q === 'HIGH' ? 1.4 : 1.8;
+    const scale = Math.max(0.55, Math.min(1.25, this.settings.resolutionScale * this.autoAdaptScale));
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl ? 1 : Math.min((window.devicePixelRatio || 1) * scale, baseMaxDpr * scale)
+    );
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadowQuality !== 'LOW';
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   }
 
-  public updateSettings(next: GameSettings): void {
-    const qualityChanged = next.quality !== this.settings.quality;
+  public updateSettings(next: GameSettings, customization?: SurvivorCustomization): void {
+    const qualityChanged =
+      next.quality !== this.settings.quality ||
+      next.resolutionScale !== this.settings.resolutionScale ||
+      next.shadowQuality !== this.settings.shadowQuality;
+    const texChanged = next.textureQuality !== this.settings.textureQuality;
+    const themeChanged = next.theme !== this.settings.theme;
+
     this.settings = next;
+    if (customization) {
+      this.customization = customization;
+      const lHex = getLanternHex(customization.lanternColor);
+      this.flashlight.color.setHex(lHex);
+      this.viewModel.flashlightLensMat.color.setHex(lHex);
+    }
+
     this.audio.updateSettings(next);
     this.camera.fov = next.fov;
     this.camera.updateProjectionMatrix();
@@ -270,27 +320,75 @@ export class PurnimaGameEngine {
 
     if (qualityChanged) {
       this.applyQualityToRenderer();
-      this.flashlight.castShadow = !this.isSoftwareGl && (next.quality === 'HIGH' || next.quality === 'ULTRA');
-      this.moonLight.castShadow = !this.isSoftwareGl && next.quality !== 'LOW';
+      this.flashlight.castShadow =
+        !this.isSoftwareGl && (next.shadowQuality === 'HIGH' || next.shadowQuality === 'ULTRA');
+      this.moonLight.castShadow = !this.isSoftwareGl && next.shadowQuality !== 'LOW';
+    }
+
+    if (texChanged) {
+      this.mats.dispose();
+      this.mats = createMaterialLibrary(this.renderer, next.textureQuality, this.isSoftwareGl);
+    }
+
+    if (themeChanged) {
+      this.applyThemeLighting();
+    }
+  }
+
+  private applyThemeLighting(): void {
+    const theme = HORROR_THEMES[this.settings.theme] || HORROR_THEMES.blood_moon;
+    this.scene.background = new THREE.Color(theme.fogTintHex);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.setHex(theme.fogTintHex);
+    }
+    this.hemiLight.color.setHex(theme.hemiSkyHex);
+    this.moonLight.color.setHex(theme.moonTintHex);
+    if (this.level?.moonMesh) {
+      (this.level.moonMesh.material as THREE.MeshBasicMaterial).color.setHex(theme.moonTintHex);
     }
   }
 
   public loadFromSave(save: SaveData, resetToChapterStart = false): void {
     this.chapter = save.chapter;
-    this.health = save.health;
-    this.stamina = save.stamina;
-    this.battery = save.battery;
-    this.activeWeapon = save.activeWeapon;
-    this.weapons.revolver.unlocked = save.weapons.revolver.unlocked;
-    this.weapons.revolver.magAmmo = save.weapons.revolver.magAmmo;
-    this.weapons.revolver.reserveAmmo = save.weapons.revolver.reserveAmmo;
-    this.weapons.shotgun.unlocked = save.weapons.shotgun.unlocked;
-    this.weapons.shotgun.magAmmo = save.weapons.shotgun.magAmmo;
-    this.weapons.shotgun.reserveAmmo = save.weapons.shotgun.reserveAmmo;
+    this.mode = save.mode || 'story';
+    this.survivorId = save.survivor || 'aarav';
+
+    const surv = SURVIVOR_MAP[this.survivorId] || SURVIVOR_MAP.aarav;
+    this.maxHealth = surv.baseHealth;
+    this.maxStamina = surv.baseStamina + (save.equippedCharm ? 15 : 0);
+    this.maxBattery = Math.round(100 * surv.batteryBonus + (save.equippedCharm ? 20 : 0));
+
+    this.health = Math.min(this.maxHealth, save.health > 0 ? save.health : this.maxHealth);
+    this.armor = save.armor || 0;
+    this.stamina = Math.min(this.maxStamina, save.stamina || this.maxStamina);
+    this.battery = Math.min(this.maxBattery, save.battery || this.maxBattery);
+
+    this.activeWeapon = save.activeWeapon || 'revolver';
+    (['knife', 'revolver', 'shotgun', 'carbine'] as WeaponId[]).forEach((wid) => {
+      if (save.weapons[wid]) {
+        this.weapons[wid].unlocked = save.weapons[wid].unlocked;
+        this.weapons[wid].magAmmo = save.weapons[wid].magAmmo;
+        this.weapons[wid].reserveAmmo = save.weapons[wid].reserveAmmo;
+      }
+    });
+
     this.inventory = save.inventory.map((i) => ({ ...i }));
+    this.equippedArmor = save.equippedArmor || null;
+    this.equippedCharm = save.equippedCharm || null;
     this.documents = [...save.documents];
     this.solvedPuzzles = [...save.solvedPuzzles];
+    this.kills = save.kills || 0;
+    this.score = save.score || 0;
     this.checkpointTime = save.timestamp;
+    this.survivalTimer = 0;
+    this.wave = 1;
+    this.modeCompleted = false;
+
+    // Rebuild survivor third-person mesh
+    this.scene.remove(this.playerModel.root);
+    this.playerModel = createSurvivorRig(this.survivorId, this.customization);
+    this.playerModel.root.visible = this.settings.cameraMode === 'TPS';
+    this.scene.add(this.playerModel.root);
 
     this.buildChapter(save.chapter);
 
@@ -303,8 +401,20 @@ export class PurnimaGameEngine {
     this.emitHud();
   }
 
-  private buildChapter(ch: ChapterId): void {
-    // Cleanup previous level
+  public respawnPlayer(): void {
+    this.health = this.maxHealth;
+    this.stamina = this.maxStamina;
+    this.battery = Math.max(this.battery, 60);
+    if (this.level) {
+      this.playerPos.copy(this.level.spawnPos);
+      this.yaw = this.level.spawnYaw;
+    }
+    this.paused = false;
+    this.callbacks.onToast('Respawned at last safe point.');
+    this.emitHud();
+  }
+
+  private buildChapter(ch: LevelId): void {
     if (this.level) {
       this.scene.remove(this.level.group);
       this.level.dispose();
@@ -314,20 +424,28 @@ export class PurnimaGameEngine {
     this.enemies = [];
 
     this.chapter = ch;
-    const lvl = buildChapterLevel(ch, this.mats, this.settings.quality, this.isSoftwareGl);
+    const theme = HORROR_THEMES[this.settings.theme] || HORROR_THEMES.blood_moon;
+    const lvl = buildChapterLevel(
+      ch,
+      this.mats,
+      this.settings.quality,
+      this.settings.particleQuality,
+      this.isSoftwareGl,
+      theme,
+      this.mode
+    );
     this.level = lvl;
     this.scene.add(lvl.group);
 
-    this.scene.background = new THREE.Color(lvl.skyColor);
-    (this.scene.fog as THREE.FogExp2).color.setHex(lvl.skyColor);
-    (this.scene.fog as THREE.FogExp2).density = lvl.fogDensity;
+    this.applyThemeLighting();
+    const nightmareFogBoost = this.mode === 'nightmare' ? 0.012 : 0;
+    (this.scene.fog as THREE.FogExp2).density = lvl.fogDensity + nightmareFogBoost;
 
     this.playerPos.copy(lvl.spawnPos);
     this.yaw = lvl.spawnYaw;
     this.pitch = 0;
     this.velocityY = 0;
 
-    // Remove already-solved doors or pickups if reloading same chapter
     lvl.interactables.forEach((it) => {
       if (it.type === 'document' && it.payload?.docId && this.documents.includes(it.payload.docId)) {
         it.collected = true;
@@ -346,15 +464,28 @@ export class PurnimaGameEngine {
       }
     });
 
-    // Spawn Enemies
     lvl.enemySpawns.forEach((sp) => {
-      const inst = spawnEnemy(sp, this.enemyGroup);
+      const inst = spawnEnemy(sp, this.enemyGroup, this.settings.difficulty, this.mode, 1.0);
       this.enemies.push(inst);
     });
 
-    const meta = CHAPTERS.find((c) => c.id === ch)!;
-    this.objective = meta.initialObjective;
-    this.showSubtitle('Aarav', `${meta.hindiTitle} — ${meta.summary}`, 6.5);
+    const meta = LEVELS.find((c) => c.id === ch)!;
+    if (this.mode === 'survival') {
+      this.objective = `SURVIVAL SIEGE — Hold out for ${this.survivalTargetSeconds}s against lunar waves.`;
+    } else if (this.mode === 'endless') {
+      this.objective = `ENDLESS ECLIPSE — Clear waves and survive as long as possible (Wave ${this.wave}).`;
+    } else if (this.mode === 'boss_challenge') {
+      this.objective = `BOSS CHALLENGE — Vanquish the apex guardian inside ${meta.title}!`;
+    } else if (this.mode === 'exploration') {
+      this.objective = `FREE EXPLORATION — Inspect ${meta.title} peacefully and uncover documents.`;
+    } else {
+      this.objective = meta.initialObjective;
+    }
+
+    const surv = SURVIVOR_MAP[this.survivorId] || SURVIVOR_MAP.aarav;
+    if (this.settings.subtitles) {
+      this.showSubtitle(surv.name, `${meta.hindiTitle} — ${meta.summary}`, 6.0);
+    }
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
@@ -374,7 +505,7 @@ export class PurnimaGameEngine {
       document.exitPointerLock();
     }
     if (!p) {
-      this.clock.getDelta(); // clear delta spike
+      this.clock.getDelta();
     }
   }
 
@@ -391,8 +522,8 @@ export class PurnimaGameEngine {
 
   // --- Touch & Action API ---
   public setJoystick(x: number, y: number): void {
-    this.joyX = x;
-    this.joyY = y;
+    this.joyX = x * this.settings.joystickSensitivity;
+    this.joyY = y * this.settings.joystickSensitivity;
   }
 
   public addLookDelta(dx: number, dy: number): void {
@@ -407,7 +538,16 @@ export class PurnimaGameEngine {
   }
 
   public triggerAction(
-    action: 'interact' | 'shoot' | 'reload' | 'flashlight' | 'crouch' | 'jump' | 'heal' | 'switchWeapon' | 'toggleCamera'
+    action:
+      | 'interact'
+      | 'shoot'
+      | 'reload'
+      | 'flashlight'
+      | 'crouch'
+      | 'jump'
+      | 'heal'
+      | 'switchWeapon'
+      | 'toggleCamera'
   ): void {
     this.audio.unlock();
     if (this.paused || this.health <= 0) return;
@@ -454,15 +594,26 @@ export class PurnimaGameEngine {
     }
   }
 
+  public selectWeapon(wid: WeaponId): void {
+    if (!this.weapons[wid].unlocked) {
+      this.callbacks.onToast(`${this.weapons[wid].name} is not unlocked yet.`);
+      return;
+    }
+    this.activeWeapon = wid;
+    this.reloadTimer = 0;
+    this.syncWeaponMeshes();
+    this.emitHud();
+  }
+
   public useInventoryItem(itemId: string): boolean {
     if (itemId === 'medkit') return this.useMedkit();
     if (itemId === 'battery') {
       const idx = this.inventory.findIndex((i) => i.id === 'battery');
       if (idx === -1) return false;
-      this.battery = Math.min(this.maxBattery, this.battery + 65);
+      this.battery = Math.min(this.maxBattery, this.battery + 70);
       this.decrementItem(idx);
       this.audio.playPickup();
-      this.callbacks.onToast('Flashlight Battery Recharged (+65%)');
+      this.callbacks.onToast('Flashlight Battery Recharged (+70%)');
       this.emitHud();
       return true;
     }
@@ -479,10 +630,11 @@ export class PurnimaGameEngine {
       this.callbacks.onToast('No Herbal First-Aid Kits remaining.');
       return false;
     }
-    this.health = Math.min(this.maxHealth, this.health + 50);
+    const healAmt = this.survivorId === 'ananya' ? 70 : 55;
+    this.health = Math.min(this.maxHealth, this.health + healAmt);
     this.decrementItem(idx);
     this.audio.playPickup();
-    this.callbacks.onToast('Applied Herbal First-Aid (+50 HP)');
+    this.callbacks.onToast(`Applied Herbal First-Aid (+${healAmt} HP)`);
     this.emitHud();
     return true;
   }
@@ -508,11 +660,11 @@ export class PurnimaGameEngine {
   }
 
   private switchWeapon(): void {
-    const next: WeaponId = this.activeWeapon === 'revolver' ? 'shotgun' : 'revolver';
-    if (!this.weapons[next].unlocked) {
-      this.callbacks.onToast('Shotgun not yet found.');
-      return;
-    }
+    const order: WeaponId[] = ['knife', 'revolver', 'shotgun', 'carbine'];
+    const unlocked = order.filter((w) => this.weapons[w].unlocked);
+    if (unlocked.length <= 1) return;
+    const idx = unlocked.indexOf(this.activeWeapon);
+    const next = unlocked[(idx + 1) % unlocked.length];
     this.activeWeapon = next;
     this.reloadTimer = 0;
     this.syncWeaponMeshes();
@@ -520,15 +672,14 @@ export class PurnimaGameEngine {
   }
 
   private syncWeaponMeshes(): void {
-    this.viewModel.revolverMesh.visible = this.activeWeapon === 'revolver';
-    this.viewModel.shotgunMesh.visible = this.activeWeapon === 'shotgun';
+    switchViewModelWeapon(this.viewModel, this.activeWeapon);
   }
 
   private startReload(): void {
     if (this.reloadTimer > 0) return;
     const w = this.weapons[this.activeWeapon];
-    if (w.magAmmo >= w.magSize || w.reserveAmmo <= 0) return;
-    this.reloadTimer = this.activeWeapon === 'shotgun' ? 1.2 : 0.9;
+    if (w.isMelee || w.magAmmo >= w.magSize || w.reserveAmmo <= 0) return;
+    this.reloadTimer = this.activeWeapon === 'shotgun' ? 1.15 : this.activeWeapon === 'carbine' ? 1.05 : 0.85;
     this.audio.playReload();
     this.emitHud();
   }
@@ -536,6 +687,17 @@ export class PurnimaGameEngine {
   private fireWeapon(): void {
     if (this.fireCooldown > 0 || this.reloadTimer > 0) return;
     const w = this.weapons[this.activeWeapon];
+    const surv = SURVIVOR_MAP[this.survivorId] || SURVIVOR_MAP.aarav;
+
+    if (w.isMelee) {
+      this.fireCooldown = w.fireRate;
+      this.meleeAnimTimer = 0.25;
+      this.audio.playMeleeSlash();
+      this.performRayDamage(w.damage * surv.damageBonus, w.range, 1, 0);
+      this.emitHud();
+      return;
+    }
+
     if (w.magAmmo <= 0) {
       this.audio.playEmptyClick();
       this.fireCooldown = 0.25;
@@ -546,10 +708,15 @@ export class PurnimaGameEngine {
     w.magAmmo -= 1;
     this.fireCooldown = w.fireRate;
     this.muzzleTimer = 0.06;
-    this.recoilPitch += this.activeWeapon === 'shotgun' ? 0.08 : 0.04;
-    this.audio.playGunshot(this.activeWeapon === 'shotgun');
+    this.recoilPitch += this.activeWeapon === 'shotgun' ? 0.075 : this.activeWeapon === 'carbine' ? 0.022 : 0.04;
+    this.audio.playGunshot(this.activeWeapon as 'revolver' | 'shotgun' | 'carbine');
+    this.vibrate(this.activeWeapon === 'shotgun' ? 40 : 20);
 
-    // Hitscan pellets from camera center
+    this.performRayDamage(w.damage * surv.damageBonus, w.range, w.pellets, w.spread);
+    this.emitHud();
+  }
+
+  private performRayDamage(baseDmg: number, range: number, pellets: number, spread: number): void {
     const allHitMeshes: THREE.Object3D[] = [];
     for (let i = 0; i < this.enemies.length; i++) {
       if (this.enemies[i].state !== 'dead') {
@@ -560,17 +727,17 @@ export class PurnimaGameEngine {
     let hitEnemy: EnemyInstance | null = null;
     let totalDamage = 0;
 
-    for (let p = 0; p < w.pellets; p++) {
+    for (let p = 0; p < pellets; p++) {
       _rayOrigin.copy(this.camera.position);
       _rayDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
-      if (w.spread > 0) {
-        _rayDir.x += (Math.random() - 0.5) * w.spread;
-        _rayDir.y += (Math.random() - 0.5) * w.spread;
-        _rayDir.z += (Math.random() - 0.5) * w.spread;
+      if (spread > 0) {
+        _rayDir.x += (Math.random() - 0.5) * spread;
+        _rayDir.y += (Math.random() - 0.5) * spread;
+        _rayDir.z += (Math.random() - 0.5) * spread;
         _rayDir.normalize();
       }
       _raycaster.set(_rayOrigin, _rayDir);
-      _raycaster.far = w.range;
+      _raycaster.far = range;
       const hits = _raycaster.intersectObjects(allHitMeshes, false);
       if (hits.length > 0) {
         const hitObj = hits[0].object;
@@ -579,7 +746,7 @@ export class PurnimaGameEngine {
         if (target && target.state !== 'dead') {
           hitEnemy = target;
           const mult = hitObj.userData.isHead ? 1.6 : 1.0;
-          totalDamage += w.damage * mult;
+          totalDamage += baseDmg * mult;
         }
       }
     }
@@ -589,21 +756,37 @@ export class PurnimaGameEngine {
       if (hitEnemy.hp <= 0) {
         hitEnemy.state = 'dead';
         hitEnemy.deathProgress = 0;
-        this.audio.playCreatureScreech(3, hitEnemy.isBoss);
-        this.callbacks.onToast(`${hitEnemy.name} vanquished!`);
-        if (hitEnemy.id === 'c3_boss') {
-          this.objective = 'Enter the Chaya-Dwar Threshold to The Other Side.';
-        } else if (hitEnemy.id === 'c6_boss') {
+        this.kills += 1;
+        const pts = hitEnemy.isBoss ? 500 : 120;
+        const shards = hitEnemy.isBoss ? 45 : 15;
+        this.score += pts;
+        this.shardsEarned += shards;
+
+        this.audio.playCreatureScreech(3, hitEnemy.isBoss, 0);
+        this.callbacks.onToast(`${hitEnemy.name} vanquished! (+${shards} Shards)`);
+
+        if (this.mode === 'boss_challenge' && hitEnemy.isBoss && !this.modeCompleted) {
+          this.modeCompleted = true;
+          this.audio.playVictoryChime();
+          this.callbacks.onModeVictory({
+            kills: this.kills,
+            score: this.score + 500,
+            shards: this.shardsEarned + 80,
+            seconds: this.survivalTimer,
+            mode: this.mode,
+            levelId: this.chapter,
+            survivor: this.survivorId,
+            title: `${hitEnemy.name} Defeated!`,
+          });
+        } else if (hitEnemy.id === 'l10_boss') {
           this.objective = 'Approach the Final Gateway Altar and decide Devgarh’s fate.';
-          this.showSubtitle('Vikramaditya (Echo)', 'The Avatar falls, Aarav... step to the Altar now!', 5);
+          this.showSubtitle('Vikramaditya (Echo)', 'The Avatar falls! Step to the Altar now!', 5);
         }
       } else {
         hitEnemy.state = 'stagger';
-        hitEnemy.stateTimer = hitEnemy.isBoss ? 0.18 : 0.35;
+        hitEnemy.stateTimer = hitEnemy.isBoss ? 0.16 : 0.34;
       }
     }
-
-    this.emitHud();
   }
 
   public solvePuzzle(puzzleId: string, choice?: string): void {
@@ -619,7 +802,7 @@ export class PurnimaGameEngine {
           this.disableCollider(door.colliderIndex);
           this.audio.playDoorCreak(false);
         }
-        this.objective = CHAPTER_OBJECTIVES[1][3];
+        this.objective = LEVEL_OBJECTIVES[1][2];
         this.callbacks.onToast('Secret Library Passage unsealed!');
       }
     } else if (puzzleId === 'puzzle_hospital_keypad') {
@@ -632,12 +815,34 @@ export class PurnimaGameEngine {
           this.disableCollider(door.colliderIndex);
           this.audio.playDoorCreak(false);
         }
-        this.objective = 'Search Operation Theatre for the Morgue Keycard.';
+        this.objective = LEVEL_OBJECTIVES[2][2];
         this.callbacks.onToast('Operation Theatre unlocked!');
+      }
+    } else if (puzzleId === 'puzzle_school_lockers') {
+      if (!this.solvedPuzzles.includes(puzzleId)) {
+        this.solvedPuzzles.push(puzzleId);
+        const door = this.level.doors.find((d) => d.id === 'door_school_exit');
+        if (door) {
+          door.isOpen = true;
+          door.targetAngle = Math.PI * 0.55;
+          this.disableCollider(door.colliderIndex);
+          this.audio.playDoorCreak(false);
+        }
+        this.objective = LEVEL_OBJECTIVES[9][2];
+        this.callbacks.onToast('Principal Security Door unlocked!');
       }
     } else if (puzzleId === 'final_gateway') {
       if (choice === 'ESCAPE' || choice === 'SACRIFICE' || choice === 'DARKNESS' || choice === 'SECRET') {
-        this.callbacks.onTriggerEnding(choice as EndingId);
+        this.audio.playVictoryChime();
+        this.callbacks.onTriggerEnding(choice as EndingId, {
+          kills: this.kills,
+          score: this.score + 1000,
+          shards: this.shardsEarned + 120,
+          seconds: this.survivalTimer,
+          mode: this.mode,
+          levelId: this.chapter,
+          survivor: this.survivorId,
+        });
       }
     }
     this.emitHud();
@@ -652,7 +857,7 @@ export class PurnimaGameEngine {
       if (!door) return;
       if (door.requiredPuzzle && !this.solvedPuzzles.includes(door.requiredPuzzle)) {
         this.audio.playDoorCreak(true);
-        this.callbacks.onToast('Sealed by an ancient mechanism or keypad.');
+        this.callbacks.onToast('Sealed by an ancient mechanism or lock code.');
         return;
       }
       if (door.requiredKey && !this.hasItem(door.requiredKey)) {
@@ -669,9 +874,6 @@ export class PurnimaGameEngine {
         this.restoreDoorCollider(door);
       }
       this.audio.playDoorCreak(false);
-      if (door.id === 'door_haveli_front' && this.chapter === 1) {
-        this.objective = CHAPTER_OBJECTIVES[1][2];
-      }
     } else if (it.type === 'pickup_key' && it.payload?.itemId) {
       this.addItem({
         id: it.payload.itemId,
@@ -679,14 +881,13 @@ export class PurnimaGameEngine {
         category: 'key',
         description: 'Unlocks a sealed door or mechanism in Devgarh.',
         quantity: 1,
+        icon: '/assets/sliced/weapons/key_gold.png',
       });
       it.collected = true;
       it.mesh.visible = false;
       this.audio.playPickup();
       this.callbacks.onToast(`Picked up: ${it.payload.itemName}`);
-      if (it.payload.itemId === 'key_haveli_gate') {
-        this.objective = 'Unlock the Zamindar Haveli Gates and enter the mansion.';
-      } else if (it.payload.itemId?.startsWith('fuse_')) {
+      if (it.payload.itemId?.startsWith('fuse_')) {
         this.level.puzzleProgress.fuses_collected += 1;
         this.callbacks.onToast(`Power Fuses Collected: ${this.level.puzzleProgress.fuses_collected}/3`);
       }
@@ -695,8 +896,9 @@ export class PurnimaGameEngine {
         id: 'medkit',
         name: 'Herbal First-Aid Kit',
         category: 'medical',
-        description: 'Ayurvedic antiseptic & bandages. Restores 50 Health.',
+        description: 'Ayurvedic antiseptic & bandages.',
         quantity: it.payload?.amount || 1,
+        icon: '/assets/sliced/weapons/medkit.png',
       });
       it.collected = true;
       it.mesh.visible = false;
@@ -707,8 +909,9 @@ export class PurnimaGameEngine {
         id: 'battery',
         name: 'Dry-Cell Battery',
         category: 'battery',
-        description: 'Restores 65% flashlight charge.',
+        description: 'Restores 70% flashlight battery.',
         quantity: it.payload?.amount || 1,
+        icon: '/assets/sliced/weapons/potion_blue.png',
       });
       it.collected = true;
       it.mesh.visible = false;
@@ -725,7 +928,7 @@ export class PurnimaGameEngine {
       const wid = it.payload.weaponId;
       this.weapons[wid].unlocked = true;
       this.weapons[wid].magAmmo = this.weapons[wid].magSize;
-      this.weapons[wid].reserveAmmo += 8;
+      this.weapons[wid].reserveAmmo += wid === 'carbine' ? 48 : 10;
       this.activeWeapon = wid;
       this.syncWeaponMeshes();
       it.collected = true;
@@ -736,6 +939,8 @@ export class PurnimaGameEngine {
       const docId = it.payload.docId;
       if (!this.documents.includes(docId)) {
         this.documents.push(docId);
+        this.score += 75;
+        this.shardsEarned += 10;
       }
       it.collected = true;
       it.mesh.visible = false;
@@ -745,8 +950,8 @@ export class PurnimaGameEngine {
       this.level.powerRestored = true;
       it.collected = true;
       this.audio.playFlashlightToggle();
-      this.callbacks.onToast('Emergency Generator Restored! Ward lights & Keypad online.');
-      this.objective = CHAPTER_OBJECTIVES[2][1];
+      this.callbacks.onToast('Emergency Generator Restored! Keypad online.');
+      this.objective = LEVEL_OBJECTIVES[2][1];
     } else if (it.type === 'puzzle' && it.payload?.puzzleType) {
       const pType = it.payload.puzzleType;
       const pid = it.payload.puzzleId!;
@@ -765,7 +970,7 @@ export class PurnimaGameEngine {
         );
       } else if (pType === 'keypad') {
         if (!this.level.powerRestored) {
-          this.callbacks.onToast('No power! Restore the Emergency Generator in the East Room first.');
+          this.callbacks.onToast('No power! Restore the Emergency Generator first.');
           return;
         }
         this.callbacks.onOpenPuzzle(
@@ -773,25 +978,50 @@ export class PurnimaGameEngine {
             id: pid,
             title: 'Operation Theatre Security Keypad',
             type: 'keypad',
-            prompt: 'Enter the 4-digit year of the Devgarh Purnima Quarantine Incident.',
+            prompt: 'Enter the 4-digit year of the Devgarh Quarantine Incident.',
             hint: 'Check Quarantine Intake #409 (1984)',
             solved: this.solvedPuzzles.includes(pid),
           },
           { chapter: this.chapter, evidenceCount: this.getEvidenceCount() }
         );
+      } else if (pType === 'school_lockers') {
+        this.callbacks.onOpenPuzzle(
+          {
+            id: pid,
+            title: 'Principal Locker Combination',
+            type: 'school_lockers',
+            prompt: 'Enter the 3-digit locker combination written on Classroom 2 chalkboard.',
+            hint: 'Check Classroom Chalkboard (6-2-9)',
+            solved: this.solvedPuzzles.includes(pid),
+          },
+          { chapter: this.chapter, evidenceCount: this.getEvidenceCount() }
+        );
+      } else if (pType === 'cemetery_sigils') {
+        it.collected = true;
+        this.level.puzzleProgress.cemetery_sigils += 1;
+        this.audio.playPickup();
+        const cnt = this.level.puzzleProgress.cemetery_sigils;
+        this.callbacks.onToast(`Cemetery Sigil Activated (${cnt}/3)`);
+        if (cnt >= 3 && !this.solvedPuzzles.includes('puzzle_cemetery_sigils')) {
+          this.solvedPuzzles.push('puzzle_cemetery_sigils');
+          const door = this.level.doors.find((d) => d.id === 'door_crypt_gate');
+          if (door) {
+            door.isOpen = true;
+            door.targetAngle = Math.PI * 0.55;
+            this.disableCollider(door.colliderIndex);
+            this.audio.playDoorCreak(false);
+          }
+          this.callbacks.onToast('Mausoleum Crypt Gate Unsealed!');
+        }
       } else if (pType === 'nakshatra_pillars') {
         this.level.puzzleProgress[pid] = (this.level.puzzleProgress[pid] || 0) + 1;
         it.mesh.rotation.y += Math.PI / 2;
         this.audio.playDoorCreak(false);
-        const aligned = ['nakshatra_0', 'nakshatra_1', 'nakshatra_2'].filter(
-          (k) => (this.level!.puzzleProgress[k] || 0) % 4 === 1
-        ).length;
-        // Easier deterministic solve: rotating any 3 pillar interactions aligns them!
         const totalTurns =
           (this.level.puzzleProgress.nakshatra_0 || 0) +
           (this.level.puzzleProgress.nakshatra_1 || 0) +
           (this.level.puzzleProgress.nakshatra_2 || 0);
-        if (aligned === 3 || totalTurns >= 3) {
+        if (totalTurns >= 3) {
           if (!this.solvedPuzzles.includes('puzzle_nakshatra_all')) {
             this.solvedPuzzles.push('puzzle_nakshatra_all');
             const door = this.level.doors.find((d) => d.id === 'door_temple_sanctum');
@@ -801,7 +1031,6 @@ export class PurnimaGameEngine {
               this.disableCollider(door.colliderIndex);
             }
             this.callbacks.onToast('Nakshatra Pillars Aligned! Chaya-Dwar Gate unsealed.');
-            this.objective = CHAPTER_OBJECTIVES[3][2];
           }
         } else {
           this.callbacks.onToast(`Pillar rotated toward lunar alignment (${totalTurns}/3).`);
@@ -815,14 +1044,8 @@ export class PurnimaGameEngine {
         this.callbacks.onToast(`Resonance Crystal Attuned (${cnt}/3)`);
         if (cnt >= 3) {
           this.solvedPuzzles.push('puzzle_resonance_all');
-          const door = this.level.doors.find((d) => d.id === 'door_other_side_gate');
-          if (door) {
-            door.isOpen = true;
-            door.targetAngle = Math.PI * 0.55;
-            this.disableCollider(door.colliderIndex);
-          }
-          this.objective = CHAPTER_OBJECTIVES[4][2];
-          this.callbacks.onToast('Dimensional Rift Seal Opened!');
+          this.objective = LEVEL_OBJECTIVES[10][1];
+          this.callbacks.onToast('All Crystals Attuned! Vanquish the Mahapurnima Avatar.');
         }
       } else if (pType === 'lab_fuses') {
         const count = this.level.puzzleProgress.fuses_collected || 0;
@@ -838,12 +1061,11 @@ export class PurnimaGameEngine {
           this.disableCollider(door.colliderIndex);
           this.audio.playDoorCreak(false);
         }
-        this.objective = CHAPTER_OBJECTIVES[5][2];
         this.callbacks.onToast('Bio-Containment Gate B Override Complete!');
       }
     } else if (it.type === 'final_altar') {
       const boss = this.enemies.find((e) => e.isBoss);
-      if (boss && boss.state !== 'dead') {
+      if (boss && boss.state !== 'dead' && this.mode !== 'exploration') {
         this.callbacks.onToast('Vanquish the Mahapurnima Avatar before activating the Altar!');
         return;
       }
@@ -860,14 +1082,16 @@ export class PurnimaGameEngine {
       );
     } else if (it.type === 'chapter_exit' && it.payload?.nextChapter) {
       const boss = this.enemies.find((e) => e.isBoss);
-      if (boss && boss.state !== 'dead') {
+      if (boss && boss.state !== 'dead' && this.mode !== 'exploration') {
         this.callbacks.onToast(`Defeat ${boss.name} before proceeding!`);
         return;
       }
       const nextCh = it.payload.nextChapter;
+      this.shardsEarned += 30;
+      this.score += 250;
       this.audio.playDoorCreak(false);
       this.buildChapter(nextCh);
-      this.callbacks.onToast(`Chapter ${nextCh}: ${CHAPTERS[nextCh - 1].title}`);
+      this.callbacks.onToast(`Level ${nextCh}: ${LEVELS[nextCh - 1].title}`);
     }
 
     this.emitHud();
@@ -896,6 +1120,7 @@ export class PurnimaGameEngine {
   }
 
   private showSubtitle(speaker: string, text: string, duration = 5): void {
+    if (!this.settings.subtitles) return;
     this.subtitle = { speaker, text, duration };
     this.subtitleTimer = duration;
   }
@@ -904,30 +1129,31 @@ export class PurnimaGameEngine {
     const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     this.checkpointTime = ts;
     return {
-      version: 1,
+      version: 2,
       chapter: this.chapter,
+      mode: this.mode,
+      survivor: this.survivorId,
       playerPos: [this.playerPos.x, this.playerPos.y, this.playerPos.z],
       playerYaw: this.yaw,
       health: this.health,
+      armor: this.armor,
       stamina: this.stamina,
       battery: this.battery,
       activeWeapon: this.activeWeapon,
       weapons: {
-        revolver: {
-          unlocked: this.weapons.revolver.unlocked,
-          magAmmo: this.weapons.revolver.magAmmo,
-          reserveAmmo: this.weapons.revolver.reserveAmmo,
-        },
-        shotgun: {
-          unlocked: this.weapons.shotgun.unlocked,
-          magAmmo: this.weapons.shotgun.magAmmo,
-          reserveAmmo: this.weapons.shotgun.reserveAmmo,
-        },
+        knife: { ...this.weapons.knife },
+        revolver: { ...this.weapons.revolver },
+        shotgun: { ...this.weapons.shotgun },
+        carbine: { ...this.weapons.carbine },
       },
       inventory: this.inventory.map((i) => ({ ...i })),
+      equippedArmor: this.equippedArmor,
+      equippedCharm: this.equippedCharm,
       documents: [...this.documents],
       solvedPuzzles: [...this.solvedPuzzles],
-      unlockedChapters: [1, 2, 3, 4, 5, 6].filter((c) => c <= this.chapter) as ChapterId[],
+      kills: this.kills,
+      score: this.score,
+      unlockedChapters: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
       unlockedEndings: [],
       timestamp: ts,
     };
@@ -965,8 +1191,92 @@ export class PurnimaGameEngine {
     return false;
   }
 
+  private updateWaveModes(dt: number): void {
+    if (!this.level || this.modeCompleted) return;
+    if (this.mode !== 'survival' && this.mode !== 'endless') return;
+
+    this.nextWaveCooldown -= dt;
+    const alive = this.enemies.filter((e) => e.state !== 'dead').length;
+
+    if (this.mode === 'survival' && this.survivalTimer >= this.survivalTargetSeconds) {
+      this.modeCompleted = true;
+      this.audio.playVictoryChime();
+      this.callbacks.onModeVictory({
+        kills: this.kills,
+        score: this.score + 600,
+        shards: this.shardsEarned + 90,
+        seconds: this.survivalTimer,
+        mode: this.mode,
+        levelId: this.chapter,
+        survivor: this.survivorId,
+        title: 'Siege Survived! Extraction Complete',
+      });
+      return;
+    }
+
+    if (alive === 0 && this.nextWaveCooldown <= 0) {
+      this.wave += 1;
+      this.nextWaveCooldown = 3.5;
+      this.health = Math.min(this.maxHealth, this.health + 15);
+      this.weapons.revolver.reserveAmmo += 8;
+      if (this.weapons.shotgun.unlocked) this.weapons.shotgun.reserveAmmo += 4;
+      if (this.weapons.carbine.unlocked) this.weapons.carbine.reserveAmmo += 20;
+
+      const waveTypes: CreatureType[] = [
+        'zombie',
+        'ghost_woman',
+        'werewolf',
+        'giant_spider',
+        'demonic_monster',
+        'clown_monster',
+        'reaper',
+      ];
+      const count = Math.min(8, 2 + this.wave);
+      const pts = this.level.waveSpawnPoints.length ? this.level.waveSpawnPoints : [[0, 0, -10] as [number, number, number]];
+
+      for (let i = 0; i < count; i++) {
+        const pt = pts[i % pts.length];
+        const isBossWave = this.wave % 3 === 0 && i === 0;
+        const ctype: CreatureType = isBossWave
+          ? this.wave >= 6
+            ? 'mahapurnima_boss'
+            : 'zombie_boss'
+          : waveTypes[(this.wave + i) % waveTypes.length];
+        const inst = spawnEnemy(
+          {
+            id: `wave_${this.wave}_${i}_${Date.now()}`,
+            type: ctype,
+            name: isBossWave ? `Wave ${this.wave} Apex Boss` : `Wave ${this.wave} Hunter`,
+            position: [pt[0] + (Math.random() - 0.5) * 2, pt[1], pt[2] + (Math.random() - 0.5) * 2],
+            patrolRadius: 10,
+            isBoss: isBossWave,
+          },
+          this.enemyGroup,
+          this.settings.difficulty,
+          this.mode,
+          1 + (this.wave - 1) * 0.14
+        );
+        inst.state = 'chase';
+        this.enemies.push(inst);
+      }
+
+      this.callbacks.onToast(`Wave ${this.wave} Incoming! (+15 HP & Ammo Resupply)`);
+    }
+  }
+
   private tick = (): void => {
     if (this.destroyed) return;
+
+    // FPS cap enforcement
+    const nowMs = performance.now();
+    if (this.settings.fpsCap > 0) {
+      const minFrameMs = 1000 / this.settings.fpsCap;
+      if (nowMs - this.lastRenderMs < minFrameMs - 1) {
+        this.frameId = requestAnimationFrame(this.tick);
+        return;
+      }
+    }
+    this.lastRenderMs = nowMs;
 
     const rawDt = this.clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
@@ -974,38 +1284,88 @@ export class PurnimaGameEngine {
 
     this.fpsAccum += rawDt;
     this.fpsFrames += 1;
-    if (this.fpsAccum >= 0.5) {
-      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+    if (this.fpsAccum >= 0.6) {
+      this.currentFps = Math.round(this.fpsFrames / Math.max(0.01, this.fpsAccum));
       this.fpsAccum = 0;
       this.fpsFrames = 0;
+
+      if (this.settings.autoAdaptGraphics && !this.paused) {
+        if (this.currentFps < 26) {
+          this.lowFpsStreak += 1;
+          if (this.lowFpsStreak >= 3 && this.autoAdaptScale > 0.7) {
+            this.autoAdaptScale = 0.7;
+            this.applyQualityToRenderer();
+          }
+        } else {
+          this.lowFpsStreak = 0;
+        }
+      }
     }
 
     if (!this.paused && this.level && this.health > 0) {
+      this.survivalTimer += dt;
       this.updatePlayer(dt, elapsed);
       this.level.updateDynamic(elapsed, dt);
       this.updateHorrorDirector(dt, elapsed);
+      this.updateWaveModes(dt);
 
-      const playerNoise = this.fireCooldown > 0.15 ? 1.0 : this.keys['ShiftLeft'] || this.isRunningTouch ? 0.5 : 0.1;
+      const playerNoise =
+        this.fireCooldown > 0.12
+          ? 1.0
+          : this.keys['ShiftLeft'] || this.isRunningTouch
+          ? 0.55
+          : this.isCrouching
+          ? 0.04
+          : 0.16;
+
       const { nearestDanger } = updateEnemies(
         this.enemies,
         this.playerPos,
+        this.yaw,
         this.flashlightOn && this.battery > 0,
         playerNoise,
+        this.isCrouching,
+        this.mode === 'exploration',
         this.level.colliders,
         dt,
         elapsed,
-        (dmg) => {
-          this.health = Math.max(0, this.health - dmg);
+        (dmg: number, isJumpScare?: boolean) => {
+          let remainingDmg = dmg;
+          if (this.armor > 0) {
+            const absorbed = Math.min(this.armor, Math.round(dmg * 0.55));
+            this.armor -= absorbed;
+            remainingDmg -= absorbed;
+          }
+          this.health = Math.max(0, this.health - remainingDmg);
           this.audio.playPlayerHurt();
+          this.vibrate([45, 30, 50]);
           this.callbacks.onDamageFlash();
+
+          if (isJumpScare && this.settings.visualEffects) {
+            this.jumpScareTimer = 0.55;
+            this.audio.playJumpScareSting();
+          }
+
           if (this.health <= 0) {
-            this.callbacks.onPlayerDeath();
+            this.callbacks.onPlayerDeath({
+              kills: this.kills,
+              score: this.score,
+              shards: this.shardsEarned,
+              seconds: this.survivalTimer,
+              mode: this.mode,
+              levelId: this.chapter,
+              survivor: this.survivorId,
+            });
           }
         },
-        (dist, isBoss) => this.audio.playCreatureScreech(dist, isBoss)
+        (dist: number, isBoss: boolean, pan: number) => this.audio.playCreatureScreech(dist, isBoss, pan)
       );
 
-      this.audio.updateHorrorTension(nearestDanger, elapsed);
+      this.audio.updateHorrorTension(this.mode === 'exploration' ? 0 : nearestDanger, elapsed);
+
+      if (this.jumpScareTimer > 0) {
+        this.jumpScareTimer = Math.max(0, this.jumpScareTimer - dt);
+      }
 
       if (this.subtitleTimer > 0) {
         this.subtitleTimer -= dt;
@@ -1055,10 +1415,13 @@ export class PurnimaGameEngine {
 
   private updatePlayer(dt: number, elapsed: number): void {
     if (!this.level) return;
+    const surv = SURVIVOR_MAP[this.survivorId] || SURVIVOR_MAP.aarav;
 
-    // Weapon cooldowns & reload
     this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     this.recoilPitch = THREE.MathUtils.damp(this.recoilPitch, 0, 12, dt);
+    if (this.meleeAnimTimer > 0) {
+      this.meleeAnimTimer = Math.max(0, this.meleeAnimTimer - dt);
+    }
 
     if (this.muzzleTimer > 0) {
       this.muzzleTimer -= dt;
@@ -1076,7 +1439,6 @@ export class PurnimaGameEngine {
       }
     }
 
-    // Input movement vector
     let moveZ = 0;
     let moveX = 0;
     if (this.keys['KeyW'] || this.keys['ArrowUp']) moveZ += 1;
@@ -1085,20 +1447,23 @@ export class PurnimaGameEngine {
     if (this.keys['KeyA'] || this.keys['ArrowLeft']) moveX -= 1;
 
     moveX += this.joyX;
-    moveZ -= this.joyY; // joystick up is negative Y on screen
+    moveZ -= this.joyY;
 
     const inputLen = Math.hypot(moveX, moveZ);
-    const wantsRun = (this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.isRunningTouch || inputLen > 0.88) && !this.isCrouching;
+    const wantsRun =
+      (this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.isRunningTouch || inputLen > 0.88) && !this.isCrouching;
     const isMoving = inputLen > 0.08;
     const canRun = wantsRun && this.stamina > 2 && isMoving;
+    this.isSneaking = this.isCrouching && isMoving;
 
     if (canRun) {
-      this.stamina = Math.max(0, this.stamina - 18 * dt);
+      this.stamina = Math.max(0, this.stamina - 17 * dt);
     } else {
-      this.stamina = Math.min(this.maxStamina, this.stamina + 14 * dt);
+      const recoveryRate = this.survivorId === 'kabir' ? 19 : 14;
+      this.stamina = Math.min(this.maxStamina, this.stamina + recoveryRate * dt);
     }
 
-    const baseSpeed = this.isCrouching ? 2.4 : canRun ? 6.2 : 3.9;
+    const baseSpeed = (this.isCrouching ? 2.45 : canRun ? 6.4 : 4.0) * surv.speedBonus;
 
     _forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     _right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -1120,12 +1485,15 @@ export class PurnimaGameEngine {
       }
 
       if (this.isGrounded) {
-        this.headBobPhase += dt * (canRun ? 11 : 7);
-        this.audio.playFootstep(elapsed, canRun, this.chapter === 1 && this.playerPos.z > 9 ? 'mud' : 'stone');
+        this.headBobPhase += dt * (canRun ? 11 : this.isCrouching ? 5 : 7);
+        this.audio.playFootstep(
+          elapsed,
+          this.isCrouching ? 'sneak' : canRun ? 'run' : 'walk',
+          this.chapter === 1 && this.playerPos.z > 9 ? 'mud' : 'stone'
+        );
       }
     }
 
-    // Gravity & Ground / Stair Elevation
     const groundY = this.getGroundHeightAt(this.playerPos.x, this.playerPos.z, this.playerPos.y);
     if (!this.isGrounded || this.playerPos.y > groundY + 0.05) {
       this.velocityY -= 16 * dt;
@@ -1140,9 +1508,10 @@ export class PurnimaGameEngine {
       this.isGrounded = true;
     }
 
-    // Flashlight Battery Drain & Beam Position
-    if (this.flashlightOn && this.battery > 0) {
-      this.battery = Math.max(0, this.battery - 0.55 * dt);
+    // Flashlight Battery Drain (unlimited in Exploration mode)
+    if (this.flashlightOn && this.battery > 0 && this.mode !== 'exploration') {
+      const drainRate = 0.48 / surv.batteryBonus;
+      this.battery = Math.max(0, this.battery - drainRate * dt);
       if (this.battery <= 0) {
         this.flashlightOn = false;
         this.audio.playFlashlightToggle();
@@ -1150,12 +1519,11 @@ export class PurnimaGameEngine {
       }
     }
 
-    // Update Camera (FPS vs Over-the-Shoulder TPS)
     const targetEye = this.isCrouching ? 1.08 : 1.66;
     this.currentEyeHeight = THREE.MathUtils.damp(this.currentEyeHeight, targetEye, 12, dt);
-    const bob = isMoving && this.isGrounded ? Math.sin(this.headBobPhase) * (canRun ? 0.055 : 0.03) : 0;
+    const bobAmp = this.settings.reducedMotion ? 0.01 : canRun ? 0.05 : 0.028;
+    const bob = isMoving && this.isGrounded ? Math.sin(this.headBobPhase) * bobAmp : 0;
 
-    // FOV Aim Zoom
     const targetFov = this.isAiming ? this.settings.fov - 14 : this.settings.fov;
     if (Math.abs(this.camera.fov - targetFov) > 0.1) {
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 14, dt);
@@ -1168,17 +1536,31 @@ export class PurnimaGameEngine {
       this.camera.rotation.y = this.yaw;
       this.camera.rotation.x = THREE.MathUtils.clamp(this.pitch + this.recoilPitch, -1.4, 1.4);
 
-      // ViewModel sway & reload animation
+      const swing = this.meleeAnimTimer > 0 ? Math.sin((1 - this.meleeAnimTimer / 0.25) * Math.PI) : 0;
       this.viewModel.rightHand.position.y = -0.22 + bob * 0.5 - (this.reloadTimer > 0 ? 0.12 : 0);
+      this.viewModel.rightHand.position.z = -0.44 - swing * 0.22;
+      this.viewModel.rightHand.rotation.x = this.recoilPitch * 2.2 - swing * 1.1;
       this.viewModel.leftHand.position.y = -0.24 + bob * 0.4;
-      this.viewModel.rightHand.rotation.x = this.recoilPitch * 2.2;
     } else {
-      // TPS Over-the-shoulder
       this.playerModel.root.position.copy(this.playerPos);
       this.playerModel.root.rotation.y = this.yaw + Math.PI;
-      animateCharacterRig(this.playerModel, isMoving ? (canRun ? 'run' : 'walk') : 'idle', elapsed);
+      const animState =
+        this.meleeAnimTimer > 0
+          ? 'attack'
+          : !this.isGrounded
+          ? 'jump'
+          : this.isCrouching
+          ? isMoving
+            ? 'sneak'
+            : 'crouch'
+          : isMoving
+          ? canRun
+            ? 'sprint'
+            : 'walk'
+          : 'idle';
+      animateCharacterRig(this.playerModel, animState, elapsed, 1 - this.meleeAnimTimer / 0.25);
 
-      const camDist = this.isAiming ? 1.7 : 2.8;
+      const camDist = this.isAiming ? 1.7 : 2.85;
       _camTarget.set(
         this.playerPos.x + Math.sin(this.yaw) * camDist + Math.cos(this.yaw) * 0.55,
         this.playerPos.y + this.currentEyeHeight + 0.35 - Math.sin(this.pitch) * 1.2,
@@ -1192,13 +1574,11 @@ export class PurnimaGameEngine {
       );
     }
 
-    // Flashlight follows camera aim
-    this.flashlight.intensity = this.flashlightOn ? (this.thunderFlash > 0 ? 14 : 11.5) : 0;
+    this.flashlight.intensity = this.flashlightOn ? (this.thunderFlash > 0 ? 14 : 12.2) : 0;
     this.flashlight.position.copy(this.camera.position).addScaledVector(_right, -0.15);
     _rayDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
     this.flashlightTarget.position.copy(this.camera.position).addScaledVector(_rayDir, 10);
 
-    // Closest Interactable Scan
     let best: InteractableEntity | null = null;
     let bestDist = 2.9;
     for (let i = 0; i < this.level.interactables.length; i++) {
@@ -1216,45 +1596,53 @@ export class PurnimaGameEngine {
   private updateHorrorDirector(dt: number, elapsed: number): void {
     if (this.thunderFlash > 0) {
       this.thunderFlash -= dt;
-      this.moonLight.intensity = 2.4;
+      this.moonLight.intensity = 2.3;
     } else {
-      this.moonLight.intensity = 0.85;
+      this.moonLight.intensity = 0.88;
     }
 
-    if ((this.chapter === 1 || this.chapter === 3) && elapsed > this.nextThunderAt) {
-      this.nextThunderAt = elapsed + 22 + Math.random() * 24;
+    if ((this.chapter === 1 || this.chapter === 3 || this.chapter === 4 || this.chapter === 5) && elapsed > this.nextThunderAt) {
+      this.nextThunderAt = elapsed + 20 + Math.random() * 24;
       this.thunderFlash = 0.25;
       this.audio.playThunder();
     }
 
     if (elapsed > this.nextWhisperAt) {
-      this.nextWhisperAt = elapsed + 16 + Math.random() * 18;
-      this.audio.playWhisper();
+      this.nextWhisperAt = elapsed + 15 + Math.random() * 18;
+      this.audio.playWhisper(Math.random() * 1.4 - 0.7);
     }
   }
 
   private emitHud(nearbyDanger = 0): void {
-    const meta = CHAPTERS.find((c) => c.id === this.chapter)!;
-    const boss = this.enemies.find((e) => e.isBoss && e.state !== 'dead' && e.rig.root.position.distanceTo(this.playerPos) < 30);
+    const meta = LEVELS.find((c) => c.id === this.chapter)!;
+    const boss = this.enemies.find(
+      (e) => e.isBoss && e.state !== 'dead' && e.rig.root.position.distanceTo(this.playerPos) < 34
+    );
 
     this.callbacks.onHudUpdate({
       health: Math.round(this.health),
       maxHealth: this.maxHealth,
+      armor: Math.round(this.armor),
       stamina: Math.round(this.stamina),
       maxStamina: this.maxStamina,
       battery: Math.round(this.battery),
       maxBattery: this.maxBattery,
       flashlightOn: this.flashlightOn,
       isCrouching: this.isCrouching,
+      isSneaking: this.isSneaking,
       activeWeapon: this.activeWeapon,
       weapons: {
+        knife: { ...this.weapons.knife },
         revolver: { ...this.weapons.revolver },
         shotgun: { ...this.weapons.shotgun },
+        carbine: { ...this.weapons.carbine },
       },
       isReloading: this.reloadTimer > 0,
       objective: this.objective,
       chapter: this.chapter,
       chapterTitle: meta.title,
+      mode: this.mode,
+      survivorId: this.survivorId,
       interactPrompt: this.activeInteractable ? this.activeInteractable.label : null,
       interactType: this.activeInteractable ? this.activeInteractable.type : null,
       nearbyEnemyDanger: nearbyDanger,
@@ -1263,15 +1651,23 @@ export class PurnimaGameEngine {
       bossMaxHealth: boss ? boss.maxHp : 1,
       subtitle: this.subtitle,
       inventory: this.inventory.map((i) => ({ ...i })),
+      equippedArmor: this.equippedArmor,
+      equippedCharm: this.equippedCharm,
       documents: [...this.documents],
       evidenceCount: this.getEvidenceCount(),
       solvedPuzzles: [...this.solvedPuzzles],
+      kills: this.kills,
+      score: this.score,
+      wave: this.wave,
+      survivalTimer: Math.floor(this.survivalTimer),
+      survivalTargetSeconds: this.survivalTargetSeconds,
+      shardsEarned: this.shardsEarned,
       checkpointTime: this.checkpointTime,
       fps: this.currentFps,
+      jumpScareActive: this.jumpScareTimer > 0,
     });
   }
 
-  // --- Event Listeners ---
   private onKeyDown = (e: KeyboardEvent) => {
     this.keys[e.code] = true;
     if (e.code === 'KeyF') this.triggerAction('flashlight');
@@ -1281,8 +1677,10 @@ export class PurnimaGameEngine {
     if (e.code === 'Space') this.triggerAction('jump');
     if (e.code === 'KeyH') this.triggerAction('heal');
     if (e.code === 'KeyV') this.triggerAction('toggleCamera');
-    if (e.code === 'Digit1' && this.activeWeapon !== 'revolver') this.switchWeapon();
-    if (e.code === 'Digit2' && this.activeWeapon !== 'shotgun') this.switchWeapon();
+    if (e.code === 'Digit1') this.selectWeapon('knife');
+    if (e.code === 'Digit2') this.selectWeapon('revolver');
+    if (e.code === 'Digit3') this.selectWeapon('shotgun');
+    if (e.code === 'Digit4') this.selectWeapon('carbine');
     if (e.code === 'Tab') {
       e.preventDefault();
       this.callbacks.onOpenInventory();
@@ -1307,7 +1705,11 @@ export class PurnimaGameEngine {
     if (this.paused || e.target !== this.renderer.domElement) return;
     this.audio.unlock();
     if (e.button === 0) {
-      if (document.pointerLockElement !== this.renderer.domElement && window.innerWidth >= 900 && this.settings.touchControls !== 'always') {
+      if (
+        document.pointerLockElement !== this.renderer.domElement &&
+        window.innerWidth >= 900 &&
+        this.settings.touchControls !== 'always'
+      ) {
         this.requestPointerLock();
       } else {
         this.triggerAction('shoot');

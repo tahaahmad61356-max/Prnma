@@ -21,6 +21,12 @@ export interface MaterialLibrary {
   amberGlass: THREE.MeshPhysicalMaterial;
   foliageBark: THREE.MeshStandardMaterial;
   foliageLeaves: THREE.MeshStandardMaterial;
+  cemeterySlate: THREE.MeshStandardMaterial;
+  wetTunnelBrick: THREE.MeshStandardMaterial;
+  schoolTile: THREE.MeshStandardMaterial;
+  schoolChalkboard: THREE.MeshStandardMaterial;
+  snowGround: THREE.MeshStandardMaterial;
+  castleStone: THREE.MeshStandardMaterial;
   dispose: () => void;
 }
 
@@ -60,12 +66,17 @@ function finalizeTexture(
 
 export function createMaterialLibrary(
   renderer: THREE.WebGLRenderer,
-  quality: QualityPreset,
+  textureQuality: QualityPreset,
   isSoftwareGl: boolean
 ): MaterialLibrary {
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
-  const anisotropy = quality === 'LOW' ? 1 : quality === 'MEDIUM' ? Math.min(4, maxAniso) : maxAniso;
-  const texSize = quality === 'LOW' ? 128 : 256;
+  const anisotropy =
+    textureQuality === 'LOW'
+      ? 1
+      : textureQuality === 'MEDIUM'
+      ? Math.min(4, maxAniso)
+      : Math.min(8, maxAniso);
+  const texSize = textureQuality === 'LOW' ? 128 : textureQuality === 'MEDIUM' ? 256 : 512;
 
   const textures: THREE.Texture[] = [];
   const materials: THREE.Material[] = [];
@@ -88,10 +99,10 @@ export function createMaterialLibrary(
     plasterCtx.fillRect(0, 0, texSize, texSize);
     plasterBCtx.fillStyle = '#808080';
     plasterBCtx.fillRect(0, 0, texSize, texSize);
-    for (let i = 0; i < 450; i++) {
+    for (let i = 0; i < 420; i++) {
       const x = rand() * texSize;
       const y = rand() * texSize;
-      const r = 3 + rand() * 14;
+      const r = (3 + rand() * 14) * (texSize / 256);
       const v = Math.floor(60 + rand() * 45);
       plasterCtx.fillStyle = `rgba(${v},${v - 5},${v - 12},0.22)`;
       plasterCtx.beginPath();
@@ -104,21 +115,20 @@ export function createMaterialLibrary(
       plasterBCtx.arc(x, y, r * 0.8, 0, Math.PI * 2);
       plasterBCtx.fill();
     }
-    // Damp moss & cracks
     for (let i = 0; i < 18; i++) {
       let cx = rand() * texSize;
       let cy = rand() * texSize;
       plasterCtx.strokeStyle = 'rgba(28, 25, 22, 0.55)';
-      plasterCtx.lineWidth = 1.2;
+      plasterCtx.lineWidth = 1.2 * (texSize / 256);
       plasterBCtx.strokeStyle = 'rgba(20, 20, 20, 0.8)';
-      plasterBCtx.lineWidth = 1.5;
+      plasterBCtx.lineWidth = 1.5 * (texSize / 256);
       plasterCtx.beginPath();
       plasterBCtx.beginPath();
       plasterCtx.moveTo(cx, cy);
       plasterBCtx.moveTo(cx, cy);
       for (let s = 0; s < 6; s++) {
-        cx += (rand() - 0.5) * 28;
-        cy += (rand() - 0.5) * 28;
+        cx += (rand() - 0.5) * 28 * (texSize / 256);
+        cy += (rand() - 0.5) * 28 * (texSize / 256);
         plasterCtx.lineTo(cx, cy);
         plasterBCtx.lineTo(cx, cy);
       }
@@ -203,14 +213,13 @@ export function createMaterialLibrary(
     const pad = texSize * 0.12;
     doorCtx.strokeRect(pad, pad, texSize - pad * 2, texSize * 0.36);
     doorCtx.strokeRect(pad, texSize * 0.54, texSize - pad * 2, texSize * 0.34);
-    // Brass stud accents
     doorCtx.fillStyle = '#a17a34';
     for (let y = pad; y <= texSize - pad; y += texSize * 0.16) {
       doorCtx.beginPath();
-      doorCtx.arc(pad * 0.5, y, 2.5, 0, Math.PI * 2);
+      doorCtx.arc(pad * 0.5, y, 2.5 * (texSize / 256), 0, Math.PI * 2);
       doorCtx.fill();
       doorCtx.beginPath();
-      doorCtx.arc(texSize - pad * 0.5, y, 2.5, 0, Math.PI * 2);
+      doorCtx.arc(texSize - pad * 0.5, y, 2.5 * (texSize / 256), 0, Math.PI * 2);
       doorCtx.fill();
     }
   }
@@ -240,14 +249,13 @@ export function createMaterialLibrary(
       const sx = rand() * texSize;
       const sy = rand() * texSize;
       marbleCtx.moveTo(sx, sy);
-      marbleCtx.lineTo(sx + (rand() - 0.5) * 60, sy + (rand() - 0.5) * 60);
+      marbleCtx.lineTo(sx + (rand() - 0.5) * 60 * (texSize / 256), sy + (rand() - 0.5) * 60 * (texSize / 256));
       marbleCtx.stroke();
     }
-    // Dirt grime
     for (let i = 0; i < 80; i++) {
       marbleCtx.fillStyle = 'rgba(18, 16, 14, 0.18)';
       marbleCtx.beginPath();
-      marbleCtx.arc(rand() * texSize, rand() * texSize, 4 + rand() * 16, 0, Math.PI * 2);
+      marbleCtx.arc(rand() * texSize, rand() * texSize, (4 + rand() * 16) * (texSize / 256), 0, Math.PI * 2);
       marbleCtx.fill();
     }
   }
@@ -259,7 +267,7 @@ export function createMaterialLibrary(
     })
   );
 
-  // 6. Hospital Tile & Blood Tile
+  // 6. Hospital & Blood Tiles
   const [tileC, tileCtx] = makeCanvas(texSize);
   {
     const rand = seededRand(606);
@@ -292,7 +300,7 @@ export function createMaterialLibrary(
       bTileCtx.arc(
         texSize * 0.25 + rand() * texSize * 0.5,
         texSize * 0.25 + rand() * texSize * 0.5,
-        4 + rand() * 22,
+        (4 + rand() * 22) * (texSize / 256),
         0,
         Math.PI * 2
       );
@@ -307,7 +315,7 @@ export function createMaterialLibrary(
     })
   );
 
-  // 7. Ancient Temple Sandstone & Carved Pillars
+  // 7. Temple Sandstone & Carved Pillars
   const [stoneC, stoneCtx] = makeCanvas(texSize);
   {
     const rand = seededRand(707);
@@ -316,7 +324,7 @@ export function createMaterialLibrary(
     for (let i = 0; i < 400; i++) {
       const v = 52 + Math.floor(rand() * 38);
       stoneCtx.fillStyle = `rgba(${v + 8}, ${v + 4}, ${v - 4}, 0.25)`;
-      stoneCtx.fillRect(rand() * texSize, rand() * texSize, 6 + rand() * 14, 4 + rand() * 10);
+      stoneCtx.fillRect(rand() * texSize, rand() * texSize, (6 + rand() * 14) * (texSize / 256), (4 + rand() * 10) * (texSize / 256));
     }
   }
   const templeStone = trackMat(
@@ -331,17 +339,18 @@ export function createMaterialLibrary(
   {
     carvedCtx.drawImage(stoneC, 0, 0);
     carvedCtx.strokeStyle = '#993828';
-    carvedCtx.lineWidth = 2;
+    carvedCtx.lineWidth = Math.max(2, texSize * 0.01);
     const mid = texSize / 2;
-    carvedCtx.strokeRect(10, 10, texSize - 20, texSize - 20);
+    const pad = texSize * 0.05;
+    carvedCtx.strokeRect(pad, pad, texSize - pad * 2, texSize - pad * 2);
     carvedCtx.beginPath();
     carvedCtx.arc(mid, mid, texSize * 0.26, 0, Math.PI * 2);
     carvedCtx.stroke();
     carvedCtx.beginPath();
-    carvedCtx.moveTo(mid, 20);
-    carvedCtx.lineTo(texSize - 24, mid);
-    carvedCtx.lineTo(mid, texSize - 20);
-    carvedCtx.lineTo(24, mid);
+    carvedCtx.moveTo(mid, pad * 2);
+    carvedCtx.lineTo(texSize - pad * 2, mid);
+    carvedCtx.lineTo(mid, texSize - pad * 2);
+    carvedCtx.lineTo(pad * 2, mid);
     carvedCtx.closePath();
     carvedCtx.stroke();
   }
@@ -359,11 +368,11 @@ export function createMaterialLibrary(
     const rand = seededRand(808);
     mudCtx.fillStyle = '#221d17';
     mudCtx.fillRect(0, 0, texSize, texSize);
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < 450; i++) {
       const g = 22 + Math.floor(rand() * 24);
       mudCtx.fillStyle = `rgba(${g + 8}, ${g + 4}, ${g - 4}, 0.35)`;
       mudCtx.beginPath();
-      mudCtx.arc(rand() * texSize, rand() * texSize, 2 + rand() * 10, 0, Math.PI * 2);
+      mudCtx.arc(rand() * texSize, rand() * texSize, (2 + rand() * 10) * (texSize / 256), 0, Math.PI * 2);
       mudCtx.fill();
     }
   }
@@ -400,7 +409,73 @@ export function createMaterialLibrary(
     })
   );
 
-  // 9. Rusted Metal & Lab Materials
+  // 9. New Materials for Cemetery, Tunnels, School, Castle, Frozen Variant
+  const cemeterySlate = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: trackTex(finalizeTexture(stoneC, true, anisotropy, 1, 1)),
+      color: 0x5d6470,
+      roughness: 0.84,
+      metalness: 0.08,
+    })
+  );
+
+  const wetTunnelBrick = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: trackTex(finalizeTexture(brickC, true, anisotropy, 2, 2)),
+      color: 0x62707a,
+      roughness: 0.34,
+      metalness: 0.14,
+    })
+  );
+
+  const schoolTile = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: trackTex(finalizeTexture(tileC, true, anisotropy, 4, 4)),
+      color: 0x998e75,
+      roughness: 0.56,
+      metalness: 0.04,
+    })
+  );
+
+  const [chalkC, chalkCtx] = makeCanvas(texSize);
+  {
+    chalkCtx.fillStyle = '#15221a';
+    chalkCtx.fillRect(0, 0, texSize, texSize);
+    chalkCtx.strokeStyle = 'rgba(235, 240, 225, 0.8)';
+    chalkCtx.lineWidth = Math.max(2, texSize * 0.014);
+    chalkCtx.font = `bold ${Math.round(texSize * 0.16)}px monospace`;
+    chalkCtx.fillStyle = 'rgba(240, 244, 230, 0.85)';
+    chalkCtx.fillText('LOCK: 6-2-9', texSize * 0.08, texSize * 0.45);
+    chalkCtx.font = `${Math.round(texSize * 0.085)}px serif`;
+    chalkCtx.fillStyle = 'rgba(220, 90, 90, 0.85)';
+    chalkCtx.fillText('DO NOT LOOK BACK', texSize * 0.09, texSize * 0.7);
+  }
+  const schoolChalkboard = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: trackTex(finalizeTexture(chalkC, true, anisotropy, 1, 1)),
+      roughness: 0.9,
+      metalness: 0.02,
+    })
+  );
+
+  const snowGround = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xc2d5e8,
+      roughness: 0.72,
+      metalness: 0.05,
+    })
+  );
+
+  const castleStone = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: trackTex(finalizeTexture(stoneC, true, anisotropy, 3, 3)),
+      color: 0x4b4752,
+      roughness: 0.86,
+      metalness: 0.1,
+    })
+  );
+
+  // 10. Rusted Metal & Lab Materials
   const rustedMetal = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x3b2c25,
@@ -497,6 +572,12 @@ export function createMaterialLibrary(
     amberGlass,
     foliageBark,
     foliageLeaves,
+    cemeterySlate,
+    wetTunnelBrick,
+    schoolTile,
+    schoolChalkboard,
+    snowGround,
+    castleStone,
     dispose: () => {
       textures.forEach((t) => t.dispose());
       materials.forEach((m) => m.dispose());
